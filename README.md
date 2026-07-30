@@ -1,2 +1,2 @@
 # web-crawling-practices
-An application for scraping data from news sites and saving it as JSON using Python.
+Python kullanarak haber sitelerinden veri kazıyan ve bu verileri JSON formatında kaydeden bir uygulama.
