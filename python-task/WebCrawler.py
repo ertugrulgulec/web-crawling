@@ -120,7 +120,7 @@ class WebCrawler:
             return str(first_res).strip()
         return ""
 
-    def save_to_json(self, data, filename="haberler.json"):
+    def save_to_json(self, data, filename="news.json"):
         try:
             with open(filename, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=4)
