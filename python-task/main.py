@@ -9,7 +9,7 @@ def main():
         crawler = WebCrawler()
 
         sites_to_crawl = [
-            # --- XPATH TANIMLI ESKİ 5 SİTE ---
+            
             {
                 "name": "haberler.com",
                 "url": "https://www.haberler.com/",
@@ -70,11 +70,9 @@ def main():
                     "news_date": "//div[contains(@class, 'date')]//text()"
                 }
             },
-            # --- XPATH TANIMSIZ (META ETİKETİYLE ÇALIŞACAK) 5 YENİ SİTE ---
             {
                 "name": "sozcu.com.tr",
                 "url": "https://www.sozcu.com.tr/son-dakika"
-                # xpaths bilerek boş bırakıldı, sistem meta tag'lere düşecek
             },
             {
                 "name": "haberturk.com",
