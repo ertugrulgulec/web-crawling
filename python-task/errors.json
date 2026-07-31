@@ -1,0 +1,14 @@
+{
+    "hurriyet.com.tr": [
+        {
+            "news_url": "https://www.hurriyet.com.tr/gundem/",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "haberturk.com": [
+        {
+            "news_url": "https://www.haberturk.com/gundem/egitim/tarih",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ]
+}

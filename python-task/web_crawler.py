@@ -4,7 +4,6 @@ from urllib.parse import urljoin
 from lxml import html
 from datetime import datetime
 
-
 class WebCrawler:
     HEADERS = {
         "User-Agent": (
@@ -65,6 +64,10 @@ class WebCrawler:
             if article_data:
                 # KRİTİK ŞART: Title, Spot veya Content'ten en az biri yoksa hataya at
                 if not article_data.get("title") or not article_data.get("spot") or not article_data.get("content"):
+                    
+                    print(f"\n[EKSİK VERİ] Link: {news_url}")
+                    print(f"Başlık Var Mı?: {bool(article_data.get('title'))} | Özet: {bool(article_data.get('spot'))} | Metin: {bool(article_data.get('content'))}")
+                    
                     error_list.append({
                         "news_url": news_url,
                         "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
