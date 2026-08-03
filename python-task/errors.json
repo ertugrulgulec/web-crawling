@@ -1,7 +1,33 @@
 {
+    "trthaber.com": [
+        {
+            "news_url": "https://www.trthaber.com/haber/interaktif/evliya-celebinin-izinde-istanbul-892779.html",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "sozcu.com.tr": [
+        {
+            "news_url": "https://uyelik.sozcu.com.tr/giris?base_url=https%3A%2F%2Fwww.sozcu.com.tr%2F",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
     "haberturk.com": [
         {
-            "news_url": "https://www.haberturk.com/gundem/egitim/tarih",
+            "news_url": "https://www.haberturk.com/kahve-molasi",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "ntv.com.tr": [
+        {
+            "news_url": "https://www.ntv.com.tr/dunya/video-yunanistanda-iki-yangin-sondurme-helikopteri-havada-carpisti-1735682",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.ntv.com.tr/ntvpara/video-ev-tasimanin-maliyeti-250-bin-lirayi-asti-1735710",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.ntv.com.tr/turkiye/video-laf-atma-kavgasinda-bir-kisi-oldu-guvenlik-kamerasi-goruntuleri-ortaya-cikti-1735693",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ]

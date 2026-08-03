@@ -8,7 +8,7 @@ def list_news_interactive(json_filename="news.json"):
         with open(json_filename, "r", encoding="utf-8") as f:
             all_news = json.load(f)
     except FileNotFoundError:
-        print(f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce haber taraması yapmalısın.")
+        print(f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın.")
         return
     except Exception as e:
         print(f"\n[HATA] Dosya okunamadı: {e}")
@@ -20,18 +20,18 @@ def list_news_interactive(json_filename="news.json"):
 
     # Kullanıcıdan hangi domaini istediğini soralım
     print("\n--- HABER LİSTELEME MODU ---")
-    target_domain = input("Hangi domainden haber istiyorsun? (Örn: trthaber.com): ").strip().lower()
+    target_domain = input("Hangi domainden haber istiyorsun? (Örn: trthaber, hurriyet): ").strip().lower()
 
     if not target_domain:
         print("[UYARI] Domain boş bırakılamaz.")
         return
 
-    # JSON yapısı sözlük mü (grouped_success) yoksa direkt liste mi kontrol edelim
     matched_news = []
     
+    # JSON yapısı sözlük (grouped_success) formatında kaydedildiği için buraları tarıyoruz
     if isinstance(all_news, dict):
-        # Eğer sitelere göre gruplandırılmış bir sözlükse
         for site_name, news_list in all_news.items():
+            # Eğer sitenin adı veya haberin URL'si girilen domaini içeriyorsa al
             if target_domain in site_name.lower():
                 matched_news.extend(news_list)
             else:
@@ -39,14 +39,13 @@ def list_news_interactive(json_filename="news.json"):
                     if target_domain in news.get("news_url", "").lower():
                         matched_news.append(news)
     elif isinstance(all_news, list):
-        # Eğer düz bir liste ise
         for news in all_news:
             if target_domain in news.get("news_url", "").lower():
                 matched_news.append(news)
 
     # Sonuçları ekrana bastıralım
     if matched_news:
-        print(f"\n[{target_domain}] domainine ait {len(matched_news)} haber bulundu:\n" + "="*50)
+        print(f"\n[{target_domain}] aramasına ait {len(matched_news)} haber bulundu:\n" + "="*50)
         for idx, news in enumerate(matched_news, 1):
             print(f"{idx}. Başlık : {news.get('title')}")
             print(f"   Özet   : {news.get('spot')}")
@@ -54,7 +53,7 @@ def list_news_interactive(json_filename="news.json"):
             print(f"   Link   : {news.get('news_url')}")
             print("-" * 50)
     else:
-        print(f"\n[{target_domain}] domainine ait kayıtlı bir haber bulunamadı.")
+        print(f"\n[{target_domain}] aramasına ait kayıtlı bir haber bulunamadı. (news.json içinde bu isim geçmiyor olabilir)")
 
 
 def main():
@@ -135,23 +134,23 @@ def main():
             },
             {
                 "name": "sozcu.com.tr",
-                "url": "https://www.sozcu.com.tr/rss/son-dakika.xml"
+                "url": "https://www.sozcu.com.tr/son-dakika/"
             },
             {
                 "name": "haberturk.com",
-                "url": "https://www.haberturk.com/rss"
+                "url": "https://www.haberturk.com/"
             },
             {
                 "name": "ntv.com.tr",
-                "url": "https://www.ntv.com.tr/son-dakika.rss"
+                "url": "https://www.ntv.com.tr/son-dakika/"
             },
             {
                 "name": "cnnturk.com",
-                "url": "https://www.cnnturk.com/feed/rss/son-dakika/haber"
+                "url": "https://www.cnnturk.com/son-dakika/"
             },
             {
                 "name": "ensonhaber.com",
-                "url": "https://www.ensonhaber.com/ensonhaber.xml"
+                "url": "https://www.ensonhaber.com/"
             }
         ]
 

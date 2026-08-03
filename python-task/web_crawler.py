@@ -39,13 +39,13 @@ class WebCrawler:
     def crawl_site(self, site_config):
         """
         Verilen site yapılandırmasına (url, isim, xpath kuralları) göre 
-        ana sayfaya bağlanır, geçerli haber linklerini filtreler ve 
-        ilk 15 haberi detaylı tarama için sıraya koyar.
+        ana sayfaya bağlanır, akıllı filtreleme ile geçerli haber linklerini seçer 
+        ve ilk 15 haberi detaylı tarama için sıraya koyar.
         """
         url = site_config["url"]
         site_name = site_config["name"]
         
-        # Eğer konfigürasyon sözlüğünde xpaths tanımlanmamışsa hata almamak için boş sözlük atanır.
+        # Eğer konfigürasyon sözlüğünde xpaths tanımlanmamışsa boş sözlük atanır.
         xpaths = site_config.get("xpaths", {})
 
         print(f"\n[{site_name}] Siteye Giriliyor -> {url}")
@@ -71,8 +71,19 @@ class WebCrawler:
             # Göreceli linkler (relative URL) tam URL adresine dönüştürülür
             full_url = urljoin(url, str(href).strip())
             
-            # Sadece haber kalıbına uyan URL'ler seçilir; sosyal medya ve gereksiz linkler elenir
-            if any(k in full_url for k in ["-haberi/", "/haber/", ".html", "/gundem/", "/detay/"]) and not any(ign in full_url for ign in ["facebook", "twitter", "instagram", "youtube", "whatsapp"]):
+            # --- AKILLI LİTRELEME MİMARİSİ ---
+            # 1. Sosyal medya, reklam ve çöp uzantıları kesinlikle elenir
+            ignorable = ["facebook", "twitter", "instagram", "youtube", "whatsapp", "javascript:", "mailto:", ".jpg", ".png", ".css", ".js"]
+            if any(ign in full_url.lower() for ign in ignorable):
+                continue
+            
+            # 2. Sadece ana sayfanın kendisi (örneğin sozcu.com.tr/) haber linki olarak alınmaz
+            if full_url.rstrip("/") == url.rstrip("/"):
+                continue
+
+            # 3. Aynı domain içinde geçen ve menü/kategori olmayan derin linkler doğrudan kabul edilir
+            # Bu sayede Sözcü, Habertürk, NTV gibi farklı URL yapısına sahip siteler takılmadan yakalanır
+            if url.split("/")[2] in full_url:
                 valid_links.add(full_url)
 
         print(f"[{site_name}] Toplam {len(valid_links)} link bulundu. Detaylar taranıyor...")
@@ -85,7 +96,7 @@ class WebCrawler:
             article_data = self._extract_from_detail(news_url, xpaths)
             
             if article_data:
-                # KRİTİK ŞART: Başlık, özet veya içerikten en biri eksikse veri hatalı kabul edilir
+                # KRİTİK ŞART: Başlık, özet veya içerikten en az biri eksikse veri hatalı kabul edilir
                 if not article_data.get("title") or not article_data.get("spot") or not article_data.get("content"):
                     
                     print(f"\n[EKSİK VERİ] Link: {news_url}")
