@@ -4,6 +4,7 @@ import requests
 from urllib.parse import urljoin
 from lxml import html
 from datetime import datetime
+from core.config import sites_to_crawl, NEWS_JSON_PATH, ERRORS_JSON_PATH
 
 
 class WebCrawler:
@@ -30,6 +31,24 @@ class WebCrawler:
         self.detail_timeout = detail_timeout
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS)
+
+    def start_crawling(self):
+        """Tüm siteleri döngüye sokar, tarar ve sonuçları kendi içinde dosyaya kaydeder."""
+        all_news = {}
+        all_errors = {}
+
+        for site in sites_to_crawl:
+            success_list, error_list = self.openwl_site(site)
+            site_name = site["name"]
+
+            if success_list:
+                all_news[site_name] = success_list
+            if error_list:
+                all_errors[site_name] = error_list
+
+        self.save_to_json(all_news, NEWS_JSON_PATH)
+        self.save_to_json(all_errors, ERRORS_JSON_PATH)
+        print("\n[BİLGİ] Tarama ve kaydetme işlemi başarıyla tamamlandı.")
 
     def openwl_site(self, site_config):
         url = site_config["url"]
