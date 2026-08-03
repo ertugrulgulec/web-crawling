@@ -1,37 +1,77 @@
+from core.config import sites_to_crawl
+import sys
+import os
 import requests
 from lxml import html
 
+# Proje ana dizinini sys.path'e ekliyoruz (tests klasöründen core modülüne erişebilmek için)
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/122.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
-sites = [
-    ("haberler.com", "https://www.haberler.com/"),
-    ("sondakika.com", "https://www.sondakika.com/"),
-    ("milliyet.com.tr", "https://www.milliyet.com.tr/"),
-    ("hurriyet.com.tr", "https://www.hurriyet.com.tr/"),
-    ("trthaber.com", "https://www.trthaber.com/"),
+# Genel test edilecek XPath kalıpları
+GENERAL_XPATHS = [
+    "//article",
+    "//div[contains(@class, 'hbBox')]",
+    "//div[contains(@class, 'news')]",
+    "//div[contains(@class, 'card')]",
+    "//li[contains(@class, 'item')]",
+    "//a[contains(@class, 'title')]",
+    "//h2/a",
+    "//h3/a",
 ]
 
-for name, url in sites:
-    print(f"\n{'='*60}\n{name}: {url}")
-    try:
-        r = requests.get(url, headers=HEADERS, timeout=15)
-        print(f"status: {r.status_code}, size: {len(r.content)}")
-        tree = html.fromstring(r.content)
-        test_xpaths = [
-            "//article",
-            "//div[contains(@class, 'hbBox')]",
-            "//div[contains(@class, 'news')]",
-            "//div[contains(@class, 'card')]",
-            "//li[contains(@class, 'item')]",
-            "//a[contains(@class, 'title')]",
-            "//h2/a",
-            "//h3/a",
-        ]
-        for xp in test_xpaths:
-            found = tree.xpath(xp)
-            if found:
-                print(f"  {xp}: {len(found)}")
-    except Exception as e:
-        print(f"  ERROR: {e}")
+
+def run_xpath_debug():
+    """Config dosyasındaki sitelerin ve XPath'lerin uyumluluğunu test eder."""
+    session = requests.Session()
+    session.headers.update(HEADERS)
+
+    for site in sites_to_crawl:
+        name = site["name"]
+        url = site["url"]
+        custom_xpaths = site.get("xpaths", {})
+
+        print(f"\n{'=' * 65}\n[TEST SİTESİ] {name} -> {url}")
+
+        try:
+            r = session.get(url, timeout=15)
+            print(
+                f"Status Code: {r.status_code} | Boyut: {len(r.content)} bytes")
+
+            if r.status_code != 200:
+                print("  [UYARI] Sayfa çekilemedi!")
+                continue
+
+            tree = html.fromstring(r.content)
+
+            # 1. Config dosyasında bu site için özel tanımlanmış XPath'leri dene
+            if custom_xpaths:
+                print("\n  --- Config Tanımlı XPath Sonuçları ---")
+                for key, xp in custom_xpaths.items():
+                    found = tree.xpath(xp)
+                    print(f"    • [{key}] '{xp}': {len(found)} eşleşme")
+
+            # 2. Genel XPath kalıplarını dene
+            print("\n  --- Genel XPath Kalıp Sonuçları ---")
+            for xp in GENERAL_XPATHS:
+                found = tree.xpath(xp)
+                if found:
+                    print(f"    • '{xp}': {len(found)} eşleşme")
+
+        except requests.RequestException as e:
+            print(f"  [HATA] Bağlantı Hatası: {e}")
+        except Exception as e:
+            print(f"  [HATA] Beklenmeyen Hata: {e}")
+
+
+if __name__ == "__main__":
+    run_xpath_debug()

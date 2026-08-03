@@ -1,4 +1,5 @@
 import json
+from core.config import NEWS_JSON_PATH
 
 
 class ListNewsInteractive:
@@ -6,14 +7,14 @@ class ListNewsInteractive:
     def __init__(self):
         pass
 
-    def list_news_interactive(self, json_filename="data/news.json"):
+    def list_news_interactive(self):
         """Kullanıcıdan domain isteyip kaydedilen JSON verisinden o siteye ait haberleri listeler."""
         try:
-            with open(json_filename, "r", encoding="utf-8") as f:
+            with open(NEWS_JSON_PATH, "r", encoding="utf-8") as f:
                 all_news = json.load(f)
         except FileNotFoundError:
             print(
-                f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın."
+                f"\n[HATA] '{NEWS_JSON_PATH}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın."
             )
             return
         except Exception as e:
