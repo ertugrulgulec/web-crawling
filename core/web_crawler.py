@@ -71,7 +71,7 @@ class WebCrawler:
             # Göreceli linkler (relative URL) tam URL adresine dönüştürülür
             full_url = urljoin(url, str(href).strip())
             
-            # --- AKILLI LİTRELEME MİMARİSİ ---
+            # --- AKILLI FİLTRELEME MİMARİSİ ---
             # 1. Sosyal medya, reklam ve çöp uzantıları kesinlikle elenir
             ignorable = ["facebook", "twitter", "instagram", "youtube", "whatsapp", "javascript:", "mailto:", ".jpg", ".png", ".css", ".js"]
             if any(ign in full_url.lower() for ign in ignorable):
@@ -115,7 +115,63 @@ class WebCrawler:
                 })
 
         print(f"[{site_name}] {len(success_list)} Başarılı, {len(error_list)} Hatalı.")
+
+        # --- KAYDETME İŞLEMİ ---
+        if success_list:
+            data_to_save = {site_name: success_list}
+            self.save_to_json(data_to_save, "data/news.json")
+            print(f"[BAŞARILI] {site_name} verileri 'data/news.json' dosyasına işlendi.")
+
+        if error_list:
+            error_to_save = {site_name: error_list}
+            self.save_to_json(error_to_save, "data/errors.json")
+            print(f"[BİLGİ] {site_name} hataları 'data/errors.json' dosyasına loglandı.")
+
         return success_list, error_list
+    
+    def _normalize_date(self, raw_date_str):
+        """
+        Gelen ham tarih verisini standart formata (YYYY-MM-DD HH:MM:SS.000) dönüştürür:
+        - '+03:00' veya 'Z' gibi saat dilimi eklerini temizler.
+        - 'T' karakterini boşluğa çevirir.
+        - Sadece gün varsa sonuna '00:00:00.000' ekler.
+        - Hiçbir şey bulunamazsa güncel tarih/saat ve .000 basar.
+        """
+        if not raw_date_str:
+            return datetime.now().strftime("%Y-%m-%d %H:%M:%S.000")
+
+        cleaned = str(raw_date_str).strip()
+
+        # 1. Saat dilimi artıklarını temizle (Örn: +03:00, +0200 vb.)
+        if "+" in cleaned:
+            cleaned = cleaned.split("+")[0].strip()
+        # Eğer - işareti saat kısmında (UTC eksi dilimleri için) yer alıyorsa dikkatli olmalıyız 
+        # ancak standart haber sitelerinde genellikle +03:00 gelir. 
+        if cleaned.endswith("Z"):
+            cleaned = cleaned.rstrip("Z").strip()
+
+        # 2. 'T' harfini boşluğa çevir (Örn: 2026-06-06T12:30:00 -> 2026-06-06 12:30:00)
+        cleaned = cleaned.replace("T", " ")
+
+        try:
+            # 3. Eğer sadece tarih varsa (Örn: "2026-06-06" veya "06.06.2026")
+            if len(cleaned) <= 10 and ("-" in cleaned or "." in cleaned or "/" in cleaned):
+                normalized_date = cleaned[:10].replace(".", "-").replace("/", "-")
+                return f"{normalized_date} 00:00:00.000"
+            
+            # 4. Tam tarih ve saat içeriyorsa parse etmeyi dene
+            # Gelen string'in milisaniyeli veya milisaniyesiz olma durumunu esnetelim
+            parsed_dt = datetime.strptime(cleaned[:19], "%Y-%m-%d %H:%M:%S")
+            return parsed_dt.strftime("%Y-%m-%d %H:%M:%S.000")
+            
+        except ValueError:
+            # Beklenmeyen formatlarda ilk 10 karakteri tarih kabul edip saat uyduralım
+            if len(cleaned) >= 10:
+                date_part = cleaned[:10].replace(".", "-").replace("/", "-")
+                return f"{date_part} 00:00:00.000"
+
+        # Hiçbir senaryoya uymuyorsa anlık sistem zamanını bas
+        return datetime.now().strftime("%Y-%m-%d %H:%M:%S.000")
 
     def _extract_from_detail(self, news_url, xpaths):
         """
@@ -133,11 +189,11 @@ class WebCrawler:
             title = self._get_xpath_text(tree, "//meta[@property='og:title']/@content | //meta[@name='twitter:title']/@content | //title/text()")
             spot = self._get_xpath_text(tree, "//meta[@property='og:description']/@content | //meta[@name='description']/@content")
             image_url = self._get_xpath_text(tree, "//meta[@property='og:image']/@content | //meta[@name='twitter:image']/@content")
-            news_date = self._get_xpath_text(tree, "//meta[@property='article:published_time']/@content | //meta[@name='pubdate']/@content | //meta[@itemprop='datePublished']/@content")
-            
+            raw_date = self._get_xpath_text(tree, "//meta[@property='article:published_time']/@content | //meta[@name='pubdate']/@content | //meta[@itemprop='datePublished']/@content")
+            news_date = self._normalize_date(raw_date)             
             # Eğer haber tarihi sayfada bulunamazsa anlık sistem saati atanır
             if not news_date:
-                news_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                news_date = self._normalize_date(None)
 
             # İçerik metni için evrensel articleBody etiketleri veya paragraf (p) yapıları taranır
             paragraphs = tree.xpath("//*[@property='articleBody']//p | //*[@itemprop='articleBody']//p | //div[contains(@class, 'news-content')]//p | //article//p")

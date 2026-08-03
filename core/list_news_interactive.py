@@ -4,30 +4,33 @@ from urllib.parse import urljoin
 from lxml import html
 from datetime import datetime
 
-def ListNewsInteractive(json_filename="news.json"):
-    """Kullanıcıdan domain isteyip kaydedilen JSON verisinden o siteye ait haberleri listeler."""
-    try:
-        with open(json_filename, "r", encoding="utf-8") as f:
-            all_news = json.load(f)
-    except FileNotFoundError:
-        print(f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın.")
-        return
-    except Exception as e:
-        print(f"\n[HATA] Dosya okunamadı: {e}")
-        return
+class ListNewsInteractive:
+    def __init__(self):
+        pass
 
-    if not all_news:
-        print("\n[BİLGİ] Kayıtlı hiç haber bulunmuyor.")
-        return
+    def list_news_interactive(self, json_filename="data/news.json"):
+        """Kullanıcıdan domain isteyip kaydedilen JSON verisinden o siteye ait haberleri listeler."""
+        try:
+            with open(json_filename, "r", encoding="utf-8") as f:
+                all_news = json.load(f)
+        except FileNotFoundError:
+            print(f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın.")
+            return
+        except Exception as e:
+            print(f"\n[HATA] Dosya okunamadı: {e}")
+            return
 
-    # Kullanıcıdan hangi domaini istediğini soralım
-    print("\n--- HABER LİSTELEME MODU ---")
-    target_domain = input("Hangi domainden haber istiyorsun? (Örn: trthaber, hurriyet): ").strip().lower()
+        if not all_news:
+            print("\n[BİLGİ] Kayıtlı hiç haber bulunmuyor.")
+            return
 
-    if not target_domain:
-        print("[UYARI] Domain boş bırakılamaz.")
-        return
+        # Kullanıcıdan hangi domaini istediğini soralım
+        print("\n---HABER LİSTELEME---")
+        target_domain = input("Hangi domainden haber istiyorsun? (Örn: trthaber, hurriyet): ").strip().lower()
 
+        if not target_domain:
+            print("[UYARI] Domain boş bırakılamaz.")
+            return
     matched_news = []
     
     # JSON yapısı sözlük (grouped_success) formatında kaydedildiği için buraları tarıyoruz
