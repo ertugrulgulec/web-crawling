@@ -1,7 +1,8 @@
 import sys
 from core.web_crawler import WebCrawler
-from core.list_news import ListNewsInteractive
-from core.config import SITES_TO_CRAWL
+from core.list_news_interactive import ListNewsInteractive
+from core.config import sites_to_crawl
+
 
 def main():
     argument_list = sys.argv[1:]
@@ -18,13 +19,15 @@ def main():
 
     elif command == "webcrawler":
         crawler = WebCrawler()
-        # Sadece siteleri döngüye sokup crawler'a veriyoruz. 
+        # Sadece siteleri döngüye sokup crawler'a veriyoruz.
         # Kaydetme ve loglama işini crawler sınıfı kendi içinde hallediyor.
-        for site in SITES_TO_CRAWL:
+        for site in sites_to_crawl:
             crawler.crawl_site(site)
 
     else:
-        print(f"Bilinmeyen komut: '{command}'. Kullanabileceğiniz komutlar: 'webcrawler' veya 'listnews'")
+        print(
+            f"Bilinmeyen komut: '{command}'. Kullanabileceğiniz komutlar: 'webcrawler' veya 'listnews'")
+
 
 if __name__ == "__main__":
     main()

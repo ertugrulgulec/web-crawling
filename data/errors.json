@@ -1,33 +1,19 @@
 {
-    "trthaber.com": [
+    "euronews.com": [
         {
-            "news_url": "https://www.trthaber.com/haber/interaktif/evliya-celebinin-izinde-istanbul-892779.html",
-            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
-        }
-    ],
-    "sozcu.com.tr": [
-        {
-            "news_url": "https://uyelik.sozcu.com.tr/giris?base_url=https%3A%2F%2Fwww.sozcu.com.tr%2F",
-            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
-        }
-    ],
-    "haberturk.com": [
-        {
-            "news_url": "https://www.haberturk.com/kahve-molasi",
-            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
-        }
-    ],
-    "ntv.com.tr": [
-        {
-            "news_url": "https://www.ntv.com.tr/dunya/video-yunanistanda-iki-yangin-sondurme-helikopteri-havada-carpisti-1735682",
+            "news_url": "https://www.euronews.com/programs/cult",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.ntv.com.tr/ntvpara/video-ev-tasimanin-maliyeti-250-bin-lirayi-asti-1735710",
+            "news_url": "https://www.euronews.com/services/learn/languages",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.ntv.com.tr/turkiye/video-laf-atma-kavgasinda-bir-kisi-oldu-guvenlik-kamerasi-goruntuleri-ortaya-cikti-1735693",
+            "news_url": "https://www.euronews.com/my-europe/2026/08/03/europes-digital-economy-how-europe-can-avoid-a-digital-train-crash",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.euronews.com/2026/08/03/second-tanker-with-qatari-lng-struck-in-hormuz-within-a-month-as-force-majeure-widens",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ]
