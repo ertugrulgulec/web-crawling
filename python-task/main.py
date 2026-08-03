@@ -1,15 +1,78 @@
 import sys
+import json
 from web_crawler import WebCrawler
+
+def list_news_interactive(json_filename="news.json"):
+    """Kullanıcıdan domain isteyip kaydedilen JSON verisinden o siteye ait haberleri listeler."""
+    try:
+        with open(json_filename, "r", encoding="utf-8") as f:
+            all_news = json.load(f)
+    except FileNotFoundError:
+        print(f"\n[HATA] '{json_filename}' dosyası bulunamadı! Önce haber taraması yapmalısın.")
+        return
+    except Exception as e:
+        print(f"\n[HATA] Dosya okunamadı: {e}")
+        return
+
+    if not all_news:
+        print("\n[BİLGİ] Kayıtlı hiç haber bulunmuyor.")
+        return
+
+    # Kullanıcıdan hangi domaini istediğini soralım
+    print("\n--- HABER LİSTELEME MODU ---")
+    target_domain = input("Hangi domainden haber istiyorsun? (Örn: trthaber.com): ").strip().lower()
+
+    if not target_domain:
+        print("[UYARI] Domain boş bırakılamaz.")
+        return
+
+    # JSON yapısı sözlük mü (grouped_success) yoksa direkt liste mi kontrol edelim
+    matched_news = []
+    
+    if isinstance(all_news, dict):
+        # Eğer sitelere göre gruplandırılmış bir sözlükse
+        for site_name, news_list in all_news.items():
+            if target_domain in site_name.lower():
+                matched_news.extend(news_list)
+            else:
+                for news in news_list:
+                    if target_domain in news.get("news_url", "").lower():
+                        matched_news.append(news)
+    elif isinstance(all_news, list):
+        # Eğer düz bir liste ise
+        for news in all_news:
+            if target_domain in news.get("news_url", "").lower():
+                matched_news.append(news)
+
+    # Sonuçları ekrana bastıralım
+    if matched_news:
+        print(f"\n[{target_domain}] domainine ait {len(matched_news)} haber bulundu:\n" + "="*50)
+        for idx, news in enumerate(matched_news, 1):
+            print(f"{idx}. Başlık : {news.get('title')}")
+            print(f"   Özet   : {news.get('spot')}")
+            print(f"   Tarih  : {news.get('news_date')}")
+            print(f"   Link   : {news.get('news_url')}")
+            print("-" * 50)
+    else:
+        print(f"\n[{target_domain}] domainine ait kayıtlı bir haber bulunamadı.")
 
 
 def main():
     argument_list = sys.argv[1:]
 
-    if len(argument_list) > 0 and argument_list[0].lower() == "webcrawler":
+    if not argument_list:
+        print("Lütfen bir komut girin. Örnek: python main.py list-news VEYA python main.py webcrawler")
+        return
+
+    command = argument_list[0].lower()
+
+    if command == "list-news":
+        list_news_interactive("news.json")
+
+    elif command == "webcrawler":
         crawler = WebCrawler()
 
         sites_to_crawl = [
-            
             {
                 "name": "haberler.com",
                 "url": "https://www.haberler.com/",
@@ -72,27 +135,26 @@ def main():
             },
             {
                 "name": "sozcu.com.tr",
-                "url": "https://www.sozcu.com.tr/son-dakika"
+                "url": "https://www.sozcu.com.tr/rss/son-dakika.xml"
             },
             {
                 "name": "haberturk.com",
-                "url": "https://www.haberturk.com/son-dakika"
+                "url": "https://www.haberturk.com/rss"
             },
             {
                 "name": "ntv.com.tr",
-                "url": "https://www.ntv.com.tr/son-dakika"
+                "url": "https://www.ntv.com.tr/son-dakika.rss"
             },
             {
                 "name": "cnnturk.com",
-                "url": "https://www.cnnturk.com/son-dakika"
+                "url": "https://www.cnnturk.com/feed/rss/son-dakika/haber"
             },
             {
                 "name": "ensonhaber.com",
-                "url": "https://www.ensonhaber.com/son-dakika"
+                "url": "https://www.ensonhaber.com/ensonhaber.xml"
             }
         ]
 
-        # Domain bazlı sonuçların tutulacağı sözlükler
         grouped_success = {}
         grouped_errors = {}
 
@@ -105,18 +167,15 @@ def main():
             if error_data:
                 grouped_errors[site["name"]] = error_data
 
-        # Başarılı haberleri JSON'a yaz
         if grouped_success:
-            crawler.save_to_json(grouped_success, "haberler.json")
-            print("\n[BAŞARILI] Eksiksiz veriler 'haberler.json' dosyasına yazıldı.")
+            crawler.save_to_json(grouped_success, "news.json")
+            print("\n[BAŞARILI] Eksiksiz veriler 'news.json' dosyasına yazıldı.")
 
-        # Hatalı/Eksik haberleri JSON'a yaz
         if grouped_errors:
             crawler.save_to_json(grouped_errors, "errors.json")
             print("[BİLGİ] Çekilemeyen veya eksik verisi olan linkler 'errors.json' dosyasına loglandı.")
-
     else:
-        print("Lütfen terminalde 'py main.py webcrawler' komutunu çalıştırın.")
+        print(f"Bilinmeyen komut: '{command}'. Kullanabileceğiniz komutlar: 'webcrawler' veya 'list-news'")
 
 
 if __name__ == "__main__":
