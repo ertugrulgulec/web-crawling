@@ -62,42 +62,6 @@ sites_to_crawl = [
         }
     },
     {
-        "name": "bbc.com",
-        "url": "https://www.bbc.com/",
-        "xpaths": {
-            "news_url_list": "//div[contains(@class, 'standard-card')]//div[contains(@class, 'title')]//a/@href",
-            "title": "//h1//text()",
-            "spot": "//h2//text()",
-            "image_url": "//img/@src",
-            "content_body": "//div[contains(@class, 'news-content')]//p",
-            "news_date": "//div[contains(@class, 'date')]//text()"
-        }
-    },
-    {
-        "name": "cnn.com",
-        "url": "https://edition.cnn.com/",
-        "xpaths": {
-            "news_url_list": "//div[contains(@class, 'standard-card')]//div[contains(@class, 'title')]//a/@href",
-            "title": "//h1//text()",
-            "spot": "//h2//text()",
-            "image_url": "//img/@src",
-            "content_body": "//div[contains(@class, 'news-content')]//p",
-            "news_date": "//div[contains(@class, 'date')]//text()"
-        }
-    },
-    {
-        "name": "nbcnews.com",
-        "url": "https://www.nbcnews.com/",
-        "xpaths": {
-            "news_url_list": "//div[contains(@class, 'standard-card')]//div[contains(@class, 'title')]//a/@href",
-            "title": "//h1//text()",
-            "spot": "//h2//text()",
-            "image_url": "//img/@src",
-            "content_body": "//div[contains(@class, 'news-content')]//p",
-            "news_date": "//div[contains(@class, 'date')]//text()"
-        }
-    },
-    {
         "name": "sozcu.com.tr",
         "url": "https://www.sozcu.com.tr/son-dakika/"
     },
@@ -116,13 +80,5 @@ sites_to_crawl = [
     {
         "name": "ensonhaber.com",
         "url": "https://www.ensonhaber.com/"
-    },
-    {
-        "name": "euronews.com",
-        "url": "https://www.euronews.com/"
-    },
-    {
-        "name": "apnews.com",
-        "url": "https://apnews.com/"
     }
 ]

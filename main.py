@@ -19,14 +19,28 @@ def main():
 
     elif command == "webcrawler":
         crawler = WebCrawler()
-        # Sadece siteleri döngüye sokup crawler'a veriyoruz.
-        # Kaydetme ve loglama işini crawler sınıfı kendi içinde hallediyor.
+        all_news = {}
+        all_errors = {}
+
         for site in sites_to_crawl:
-            crawler.crawl_site(site)
+            success_list, error_list = crawler.openwl_site(site)
+            site_name = site["name"]
+
+            if success_list:
+                all_news[site_name] = success_list
+            if error_list:
+                all_errors[site_name] = error_list
+
+        # Toplanan haber ve hataları JSON dosyalarına kaydet
+        crawler.save_to_json(all_news, "data/news.json")
+        crawler.save_to_json(all_errors, "data/errors.json")
+        print(
+            "\n[BİLGİ] Tarama tamamlandı. Veriler 'data/' dizinine başarıyla kaydedildi.")
 
     else:
         print(
-            f"Bilinmeyen komut: '{command}'. Kullanabileceğiniz komutlar: 'webcrawler' veya 'listnews'")
+            f"Bilinmeyen komut: '{command}'. Kullanabileceğiniz komutlar: 'webcrawler' veya 'listnews'"
+        )
 
 
 if __name__ == "__main__":

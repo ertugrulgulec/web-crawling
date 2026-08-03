@@ -1,19 +1,61 @@
 {
     "euronews.com": [
         {
-            "news_url": "https://www.euronews.com/programs/cult",
+            "news_url": "https://www.euronews.com/my-europe/2026/08/03/cyberattack-hits-liechtensteins-anti-money-laundering-data-register-vaduz-says",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.euronews.com/services/learn/languages",
+            "news_url": "https://www.euronews.com/video/2026/08/03/latest-news-bulletin-august-3rd-2026-midday",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.euronews.com/my-europe/2026/08/03/europes-digital-economy-how-europe-can-avoid-a-digital-train-crash",
+            "news_url": "https://www.euronews.com/video/2026/08/03/latest-news-bulletin-august-3rd-2026-morning",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.euronews.com/2026/08/03/second-tanker-with-qatari-lng-struck-in-hormuz-within-a-month-as-force-majeure-widens",
+            "news_url": "https://www.euronews.com/next/money",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.euronews.com/special/azerbaijan",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "haberturk.com": [
+        {
+            "news_url": "https://www.haberturk.com/kultur-sanat",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.haberturk.com/resmi-ilanlar",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.haberturk.com/ekonomi/kripto-para/cronos-bridged-usdt-cronos",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.haberturk.com/ekonomi/kripto-para/harrypotterobamapacman8inu",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "cnnturk.com": [
+        {
+            "news_url": "https://www.cnnturk.com/son-dakika-haberleri/yasam/",
+            "issue": "Sayfa içeriği çekilemedi veya boş döndü"
+        },
+        {
+            "news_url": "https://ticket.subservis.com/?site=cnnturk&referrer=http://www.cnnturk.com/son-dakika-haberleri/",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "ensonhaber.com": [
+        {
+            "news_url": "https://www.ensonhaber.com/arama",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.ensonhaber.com/resmi-ilanlar/hopa-1-asliye-ceza-mahkemesi-202608021704-2516",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ]
