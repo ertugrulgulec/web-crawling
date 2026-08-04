@@ -23,19 +23,23 @@
     ],
     "haberturk.com": [
         {
-            "news_url": "https://www.haberturk.com/ekonomi/piyasa/1947-faiz",
+            "news_url": "https://www.haberturk.com/spor/iddaa/canlisonuclar",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/bilgi/foto/son-depremler-listesi-4-agustos-2026-afad-kandilli-az-once-deprem-mi-oldu-nerede-kac-buyuklugunde-3903143",
+            "news_url": "https://www.haberturk.com/ekonomi/kripto-para/tether",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/spor/fikstur/1-58830",
+            "news_url": "https://www.haberturk.com/gundem/dunyada-kadinlar-icin-en-iyi-yer-neresi-3901374",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/ekonomi/piyasa/1-bist-100",
+            "news_url": "https://www.haberturk.com/sponsorlu-icerik",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        },
+        {
+            "news_url": "https://www.haberturk.com/yemek-yapma",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ],
@@ -51,23 +55,25 @@
     ],
     "ensonhaber.com": [
         {
-            "news_url": "https://www.ensonhaber.com/arama",
+            "news_url": "https://www.ensonhaber.com/resmi-ilanlar/hopa-1-asliye-ceza-mahkemesi-202608032148-2518",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ],
     "trthaber.com": [
         {
-            "news_url": "https://www.trthaber.com/haber/infografik/avrupanin-ortasinda-soykirim-srebrenitsa-780871.html",
+            "news_url": "https://www.trthaber.com/haber/interaktif/sessiz-tehlike-buyuk-risk-kirim-kongo-kanamali-atesi-952505.html",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ],
     "sozcu.com.tr": [
         {
-            "news_url": "https://www.sozcu.com.tr/resmi-ilanlar",
-            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
-        },
-        {
             "news_url": "https://www.sozcu.com.tr/e-gazete",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "hurriyet.com.tr": [
+        {
+            "news_url": "https://u.hurriyet.com.tr/accounts/login?lasturl=https://www.hurriyet.com.tr/",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ]

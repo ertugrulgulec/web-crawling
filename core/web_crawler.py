@@ -4,9 +4,11 @@ import requests
 from urllib.parse import urljoin
 from lxml import html
 from datetime import datetime
-from core.config import sites_to_crawl, NEWS_JSON_PATH, ERRORS_JSON_PATH
-# <-- Veritabanı kaydı için eklendi
-from db.repository import save_articles_to_db
+
+# SADECE ERRORS_JSON_PATH'İ ALIYORUZ, sites_to_crawl ARTIK YOK!
+from core.config import ERRORS_JSON_PATH
+# YENİ EKLENEN DB FONKSİYONLARIMIZ
+from db.repository import save_articles_to_db, get_active_sites_from_db
 
 
 class WebCrawler:
@@ -35,18 +37,28 @@ class WebCrawler:
         self.session.headers.update(self.HEADERS)
 
     def start_crawling(self):
-        """Tüm siteleri döngüye sokar, tarar ve sonuçları PostgreSQL veritabanına kaydeder."""
+        """Tüm siteleri veritabanından çeker, tarar ve sonuçları PostgreSQL'e kaydeder."""
+
+        # 1. Siteleri koddan değil VERİTABANINDAN oku!
+        sites_to_crawl = get_active_sites_from_db()
+
+        if not sites_to_crawl:
+            print("\n[BİLGİ] Veritabanında taranacak aktif site bulunamadı.")
+            return
+
         all_errors = {}
 
         for site in sites_to_crawl:
-            success_list, error_list = self.openwl_site(site)
+            domain_id = site["domain_id"]
             site_name = site["name"]
 
-            # 1. Başarılı haberleri doğrudan PostgreSQL veritabanına aktar
-            if success_list:
-                save_articles_to_db(success_list, site_name)
+            success_list, error_list = self.openwl_site(site)
 
-            # 2. Hataları JSON dosyasında tutmaya devam edebilirsin
+            # 2. Başarılı haberleri DOMAIN_ID referansıyla PostgreSQL'e aktar
+            if success_list:
+                save_articles_to_db(success_list, domain_id, site_name)
+
+            # 3. Hataları JSON dosyasında tutmaya devam edebilirsin
             if error_list:
                 all_errors[site_name] = error_list
 
@@ -184,24 +196,28 @@ class WebCrawler:
 
             tree = html.fromstring(res.content)
 
-            title = self._get_xpath_text(
-                tree, "//meta[@property='og:title']/@content | //meta[@name='twitter:title']/@content | //title/text()"
-            )
-            spot = self._get_xpath_text(
-                tree, "//meta[@property='og:description']/@content | //meta[@name='description']/@content"
-            )
-            image_url = self._get_xpath_text(
-                tree, "//meta[@property='og:image']/@content | //meta[@name='twitter:image']/@content"
-            )
-            raw_date = self._get_xpath_text(
-                tree, "//meta[@property='article:published_time']/@content | //meta[@name='pubdate']/@content | //meta[@itemprop='datePublished']/@content"
-            )
+            # ARTIK SABİT META ETİKETLERİ YOK!
+            # Bütün kuralları veritabanından (SQL'den) çekiyoruz.
+            title_xpath = xpaths.get(
+                "title", "//meta[@property='og:title']/@content | //title/text()")
+            spot_xpath = xpaths.get(
+                "spot", "//meta[@property='og:description']/@content | //meta[@name='description']/@content")
+            image_xpath = xpaths.get(
+                "image_url", "//meta[@property='og:image']/@content")
+            date_xpath = xpaths.get(
+                "news_date", "//meta[@property='article:published_time']/@content")
+            content_xpath = xpaths.get("content_body", "//p")
+
+            # Veritabanından gelen kurallara göre sayfada arama yap
+            title = self._get_xpath_text(tree, title_xpath)
+            spot = self._get_xpath_text(tree, spot_xpath)
+            image_url = self._get_xpath_text(tree, image_xpath)
+            raw_date = self._get_xpath_text(tree, date_xpath)
             news_date = self._normalize_date(raw_date)
 
-            paragraphs = tree.xpath(
-                "//*[@property='articleBody']//p | //*[@itemprop='articleBody']//p | //div[contains(@class, 'news-content')]//p | //article//p"
-            )
-            if not paragraphs:
+            # İçeriği bul
+            paragraphs = tree.xpath(content_xpath)
+            if not paragraphs:  # Eğer veritabanındaki kuralla bulamazsa yedek olarak tüm <p> etiketlerini al
                 paragraphs = tree.xpath("//p")
 
             valid_paragraphs = [
@@ -217,7 +233,7 @@ class WebCrawler:
                 "content": content.strip(),
                 "news_date": news_date.strip(),
                 "image_url": image_url.strip(),
-                "url": news_url  # <-- DB sütun adı ile eşleşmesi için "url" yapıldı
+                "url": news_url
             }
 
         except Exception:
