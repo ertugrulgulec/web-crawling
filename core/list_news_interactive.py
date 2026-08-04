@@ -1,5 +1,4 @@
-import json
-from core.config import NEWS_JSON_PATH
+from db.repository import get_db_connection
 
 
 class ListNewsInteractive:
@@ -8,27 +7,11 @@ class ListNewsInteractive:
         pass
 
     def list_news_interactive(self):
-        """Kullanıcıdan domain isteyip kaydedilen JSON verisinden o siteye ait haberleri listeler."""
-        try:
-            with open(NEWS_JSON_PATH, "r", encoding="utf-8") as f:
-                all_news = json.load(f)
-        except FileNotFoundError:
-            print(
-                f"\n[HATA] '{NEWS_JSON_PATH}' dosyası bulunamadı! Önce 'python main.py webcrawler' komutu ile haber taraması yapmalısın."
-            )
-            return
-        except Exception as e:
-            print(f"\n[HATA] Dosya okunamadı: {e}")
-            return
-
-        if not all_news:
-            print("\n[BİLGİ] Kayıtlı hiç haber bulunmuyor.")
-            return
+        """Kullanıcıdan domain isteyip PostgreSQL veritabanından o siteye ait haberleri listeler."""
 
         print("\n--- HABER LİSTELEME ---")
         target_domain = (
-            input(
-                "Hangi domainden haber istiyorsun? (Örn: trthaber, hurriyet, haberler): ")
+            input("Hangi domainden haber istiyorsun? (Örn: bbc, trthaber, hurriyet): ")
             .strip()
             .lower()
         )
@@ -37,33 +20,43 @@ class ListNewsInteractive:
             print("[UYARI] Domain boş bırakılamaz.")
             return
 
-        matched_news = []
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-        if isinstance(all_news, dict):
-            for site_name, news_list in all_news.items():
-                if target_domain in site_name.lower():
-                    matched_news.extend(news_list)
-                else:
-                    for news in news_list:
-                        if target_domain in news.get("news_url", "").lower():
-                            matched_news.append(news)
-        elif isinstance(all_news, list):
-            for news in all_news:
-                if target_domain in news.get("news_url", "").lower():
-                    matched_news.append(news)
+        try:
+            # Domains ve Articles tablolarını joinleyerek kullanıcının istediği domain adını arıyoruz
+            query = """
+                SELECT a.title, a.spot, a.url, a.news_date, d.name 
+                FROM articles a
+                JOIN domains d ON a.domain_id = d.id
+                WHERE LOWER(d.name) LIKE %s OR LOWER(a.url) LIKE %s
+                ORDER BY a.id DESC;
+            """
+            search_pattern = f"%{target_domain}%"
+            cursor.execute(query, (search_pattern, search_pattern))
+            rows = cursor.fetchall()
 
-        if matched_news:
+        except Exception as e:
+            print(f"\n[HATA] Veritabanından veri çekilirken hata oluştu: {e}")
+            return
+        finally:
+            cursor.close()
+            conn.close()
+
+        if not rows:
             print(
-                f"\n[{target_domain}] aramasına ait {len(matched_news)} haber bulundu:\n"
-                + "=" * 60
-            )
-            for idx, news in enumerate(matched_news, 1):
-                print(f"{idx}. Başlık : {news.get('title')}")
-                print(f"   Özet   : {news.get('spot')}")
-                print(f"   Tarih  : {news.get('news_date')}")
-                print(f"   Link   : {news.get('news_url')}")
-                print("-" * 60)
-        else:
-            print(
-                f"\n[{target_domain}] aramasına ait kayıtlı bir haber bulunamadı."
-            )
+                f"\n[{target_domain}] aramasına ait kayıtlı bir haber bulunamadı.")
+            return
+
+        print(
+            f"\n[{target_domain}] aramasına ait {len(rows)} haber bulundu:\n"
+            + "=" * 60
+        )
+        for idx, row in enumerate(rows, 1):
+            title, spot, url, news_date, site_name = row
+            print(f"{idx}. Site   : {site_name}")
+            print(f"   Başlık : {title}")
+            print(f"   Özet   : {spot}")
+            print(f"   Tarih  : {news_date}")
+            print(f"   Link   : {url}")
+            print("-" * 60)

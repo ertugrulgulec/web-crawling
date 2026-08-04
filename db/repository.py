@@ -1,14 +1,54 @@
-import psycopg2
 import os
+import psycopg2
 from dotenv import load_dotenv
 
 # .env dosyasını yüklüyoruz
 load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL")
 
 
 def get_db_connection():
     """Veritabanı bağlantısı açar."""
-    return psycopg2.connect(os.getenv("DATABASE_URL"))
+    return psycopg2.connect(DATABASE_URL)
+
+
+def get_active_sites_from_db():
+    """
+    Veritabanındaki domains ve xpaths tablolarını birleştirerek 
+    taranacak sitelerin listesini ve kazıma kurallarını dinamik olarak döndürür.
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    query = """
+        SELECT d.id, d.name, d.url, 
+               x.news_url_list, x.title, x.spot, x.content_body, x.image_url, x.news_date
+        FROM domains d
+        LEFT JOIN xpaths x ON d.id = x.domain_id
+    """
+    cursor.execute(query)
+    rows = cursor.fetchall()
+
+    sites = []
+    for row in rows:
+        domain_id, name, url, news_url_list, title, spot, content_body, image_url, news_date = row
+        sites.append({
+            "domain_id": domain_id,
+            "name": name,
+            "url": url,
+            "xpaths": {
+                "news_url_list": news_url_list,
+                "title": title,
+                "spot": spot,
+                "content_body": content_body,
+                "image_url": image_url,
+                "news_date": news_date
+            }
+        })
+
+    cursor.close()
+    conn.close()
+    return sites
 
 
 def save_articles_to_db(success_list, domain_id, site_name):
@@ -23,8 +63,7 @@ def save_articles_to_db(success_list, domain_id, site_name):
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    # İŞTE ARKADAŞININ İSTEDİĞİ KISIM (UPSERT: Varsa Güncelle, Yoksa Ekle)
-    # URL'yi Unique (Eşsiz) referans olarak alıyoruz.
+    # UPSERT: Varsa Güncelle, Yoksa Ekle
     upsert_query = """
     INSERT INTO articles (domain_id, title, spot, content, url, news_date, updated_at)
     VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
@@ -38,7 +77,6 @@ def save_articles_to_db(success_list, domain_id, site_name):
     """
 
     saved_count = 0
-    updated_count = 0
 
     try:
         for article in success_list:
@@ -53,61 +91,12 @@ def save_articles_to_db(success_list, domain_id, site_name):
                 article.get("news_date")
             ))
 
-            # PostgreSQL'de INSERT yapıldıysa rowcount 1, UPDATE yapıldıysa rowcount genelde 1 veya 2 döner.
-            # Biz basitçe işlem yapıldığını sayıyoruz.
-            if cursor.rowcount > 0:
-                saved_count += 1
-
-        conn.commit()
-        print(f"[{site_name}] Başarıyla DB'ye işlendi. (Eklendi veya Güncellendi)")
-
-    except Exception as e:
-        conn.rollback()
-        print(f"[{site_name}] Veritabanına kayıt sırasında HATA oluştu: {e}")
-
-    finally:
-        cursor.close()
-        conn.close()
-
-
-def save_articles_to_db(success_list, domain_id, site_name):
-    """
-    Haberleri yeni 'articles' tablosuna 'domain_id' referansıyla kaydeder.
-    site_name ve status alanları artık veritabanına GÖNDERİLMİYOR.
-    """
-    if not success_list:
-        return
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    # Yeni tablo yapımıza uygun SQL komutu
-    insert_query = """
-    INSERT INTO articles (domain_id, title, spot, content, url, news_date)
-    VALUES (%s, %s, %s, %s, %s, %s)
-    ON CONFLICT (url) DO NOTHING;
-    """
-
-    saved_count = 0
-    try:
-        for article in success_list:
-            # url anahtarını garantili olarak al
-            article_url = article.get("url") or article.get("news_url")
-
-            cursor.execute(insert_query, (
-                domain_id,
-                article.get("title"),
-                article.get("spot"),
-                article.get("content"),
-                article_url,
-                article.get("news_date")
-            ))
             if cursor.rowcount > 0:
                 saved_count += 1
 
         conn.commit()
         print(
-            f"[{site_name}] {saved_count} yeni haber veritabanına başarıyla yazıldı! 🚀")
+            f"[{site_name}] {saved_count} haber DB'ye işlendi. (Eklendi veya Güncellendi)")
 
     except Exception as e:
         conn.rollback()
