@@ -3,29 +3,31 @@ from db.database import get_db_connection
 
 def get_active_sites_from_db():
     """
-    Veritabanındaki domains ve xpaths tablolarını birleştirerek 
-    taranacak sitelerin listesini ve kazıma kurallarını dinamik olarak döndürür.
+    Veritabanındaki urls, domains ve domain_xpaths tablolarını birleştirerek 
+    taranacak URL'lerin listesini ve kazıma kurallarını dinamik olarak döndürür.
     """
     conn = get_db_connection()
     cursor = conn.cursor()
 
     try:
         query = """
-            SELECT d.id, d.name, d.url, 
+            SELECT u.id AS url_id, u.url, d.id AS domain_id, d.name, 
                    x.news_url_list, x.title, x.spot, x.content_body, x.image_url, x.news_date
-            FROM domains d
-            LEFT JOIN xpaths x ON d.id = x.domain_id
+            FROM urls u
+            JOIN domains d ON u.domain_id = d.id
+            LEFT JOIN domain_xpaths x ON d.id = x.domain_id
         """
         cursor.execute(query)
         rows = cursor.fetchall()
 
         sites = []
         for row in rows:
-            domain_id, name, url, news_url_list, title, spot, content_body, image_url, news_date = row
+            url_id, url, domain_id, name, news_url_list, title, spot, content_body, image_url, news_date = row
             sites.append({
+                "url_id": url_id,
+                "url": url,
                 "domain_id": domain_id,
                 "name": name,
-                "url": url,
                 "xpaths": {
                     "news_url_list": news_url_list,
                     "title": title,
@@ -44,10 +46,10 @@ def get_active_sites_from_db():
         conn.close()
 
 
-def save_articles_to_db(success_list, domain_id, site_name):
+def save_news_to_db(success_list, domain_id, url_id, site_name):
     """
-    Haberleri veritabanına kaydeder.
-    Eğer haber (URL) zaten varsa, içeriğini, başlığını ve güncellenme tarihini (updated_at) günceller.
+    Haberleri news veritabanı tablosuna kaydeder.
+    Eğer haber (news_url) zaten varsa, içeriğini, başlığını ve güncellenme tarihini (updated_at) günceller.
     Duplike (çift) veri oluşmasını %100 engeller.
     """
     if not success_list:
@@ -58,10 +60,12 @@ def save_articles_to_db(success_list, domain_id, site_name):
 
     # UPSERT: Varsa Güncelle, Yoksa Ekle
     upsert_query = """
-    INSERT INTO articles (domain_id, title, spot, content, url, news_date, updated_at)
-    VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
-    ON CONFLICT (url) 
+    INSERT INTO news (domain_id, url_id, title, spot, content, news_url, news_date, updated_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+    ON CONFLICT (news_url) 
     DO UPDATE SET 
+        domain_id = EXCLUDED.domain_id,
+        url_id = EXCLUDED.url_id,
         title = EXCLUDED.title,
         spot = EXCLUDED.spot,
         content = EXCLUDED.content,
@@ -73,14 +77,15 @@ def save_articles_to_db(success_list, domain_id, site_name):
 
     try:
         for article in success_list:
-            article_url = article.get("url") or article.get("news_url")
+            news_url = article.get("news_url") or article.get("url")
 
             cursor.execute(upsert_query, (
                 domain_id,
+                url_id,
                 article.get("title"),
                 article.get("spot"),
                 article.get("content"),
-                article_url,
+                news_url,
                 article.get("news_date")
             ))
 
@@ -98,3 +103,7 @@ def save_articles_to_db(success_list, domain_id, site_name):
     finally:
         cursor.close()
         conn.close()
+
+
+# Geriye dönük uyumluluk için alias
+save_articles_to_db = save_news_to_db

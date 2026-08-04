@@ -31,11 +31,11 @@ GENERAL_XPATHS = [
 
 
 def run_xpath_debug():
-    """Veritabanındaki sitelerin ve XPath'lerin uyumluluğunu test eder."""
+    """Veritabanındaki urls ve domain_xpaths verilerinin uyumluluğunu test eder."""
     sites_to_crawl = get_active_sites_from_db()
 
     if not sites_to_crawl:
-        print("\n[UYARI] Test edilecek aktif site bulunamadı (Veritabanı boş veya bağlantı kurulamadı).")
+        print("\n[UYARI] Test edilecek aktif URL bulunamadı (Veritabanı boş veya bağlantı kurulamadı).")
         return
 
     session = requests.Session()
@@ -46,7 +46,7 @@ def run_xpath_debug():
         url = site["url"]
         custom_xpaths = site.get("xpaths", {})
 
-        print(f"\n{'=' * 65}\n[TEST SİTESİ] {name} -> {url}")
+        print(f"\n{'=' * 65}\n[TEST SİTESİ] {name} (URL ID: {site.get('url_id')}) -> {url}")
 
         try:
             r = session.get(url, timeout=15)
@@ -61,7 +61,7 @@ def run_xpath_debug():
 
             # 1. Config/DB'de bu site için özel tanımlanmış XPath'leri dene
             if custom_xpaths:
-                print("\n  --- Veritabanı Tanımlı XPath Sonuçları ---")
+                print("\n  --- Veritabanı (domain_xpaths) Tanımlı XPath Sonuçları ---")
                 for key, xp in custom_xpaths.items():
                     if xp:
                         found = tree.xpath(xp)

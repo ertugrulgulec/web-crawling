@@ -152,5 +152,15 @@
             "news_url": "https://www.sondakika.com/kullanim-sartlari/",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
+    ],
+    "Haberler.com": [
+        {
+            "news_url": "https://www.haberler.com/static/kisisel-veri-sahibi-basvuru-formu.pdf",
+            "issue": "Sayfa içeriği çekilemedi veya boş döndü"
+        },
+        {
+            "news_url": "https://rss.haberler.com/rss.asp",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
     ]
 }

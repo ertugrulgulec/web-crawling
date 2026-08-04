@@ -7,11 +7,10 @@ from datetime import datetime
 
 from core.config import (
     ERRORS_JSON_PATH,
-    MAX_ARTICLES_PER_SITE,
     DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_DETAIL_TIMEOUT,
 )
-from db.repository import save_articles_to_db, get_active_sites_from_db
+from db.repository import save_news_to_db, get_active_sites_from_db
 
 
 class WebCrawler:
@@ -52,12 +51,13 @@ class WebCrawler:
 
         for site in sites_to_crawl:
             domain_id = site["domain_id"]
+            url_id = site["url_id"]
             site_name = site["name"]
 
             success_list, error_list = self.openwl_site(site)
 
             if success_list:
-                save_articles_to_db(success_list, domain_id, site_name)
+                save_news_to_db(success_list, domain_id, url_id, site_name)
 
             if error_list:
                 all_errors[site_name] = error_list
@@ -72,7 +72,7 @@ class WebCrawler:
         site_name = site_config["name"]
         xpaths = site_config.get("xpaths", {}) or {}
 
-        print(f"\n[{site_name}] Siteye Giriliyor -> {url}")
+        print(f"\n[{site_name}] Sayfaya Giriliyor -> {url}")
         try:
             response = self.session.get(url, timeout=self.request_timeout)
             if response.status_code != 200:
@@ -119,7 +119,8 @@ class WebCrawler:
         success_list = []
         error_list = []
 
-        for news_url in list(valid_links)[:MAX_ARTICLES_PER_SITE]:
+        news_urls = list(valid_links)
+        for news_url in news_urls:
             article_data = self._extract_from_detail(news_url, xpaths)
 
             if article_data:
@@ -253,6 +254,7 @@ class WebCrawler:
                 "content": content.strip(),
                 "news_date": news_date.strip(),
                 "image_url": image_url.strip(),
+                "news_url": news_url,
                 "url": news_url
             }
 
