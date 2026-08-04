@@ -23,19 +23,19 @@
     ],
     "haberturk.com": [
         {
-            "news_url": "https://www.haberturk.com/kultur-sanat",
+            "news_url": "https://www.haberturk.com/ekonomi/piyasa/1947-faiz",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/resmi-ilanlar",
+            "news_url": "https://www.haberturk.com/bilgi/foto/son-depremler-listesi-4-agustos-2026-afad-kandilli-az-once-deprem-mi-oldu-nerede-kac-buyuklugunde-3903143",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/ekonomi/kripto-para/cronos-bridged-usdt-cronos",
+            "news_url": "https://www.haberturk.com/spor/fikstur/1-58830",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.haberturk.com/ekonomi/kripto-para/harrypotterobamapacman8inu",
+            "news_url": "https://www.haberturk.com/ekonomi/piyasa/1-bist-100",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ],
@@ -53,9 +53,21 @@
         {
             "news_url": "https://www.ensonhaber.com/arama",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "trthaber.com": [
+        {
+            "news_url": "https://www.trthaber.com/haber/infografik/avrupanin-ortasinda-soykirim-srebrenitsa-780871.html",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
+        }
+    ],
+    "sozcu.com.tr": [
+        {
+            "news_url": "https://www.sozcu.com.tr/resmi-ilanlar",
+            "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         },
         {
-            "news_url": "https://www.ensonhaber.com/resmi-ilanlar/hopa-1-asliye-ceza-mahkemesi-202608021704-2516",
+            "news_url": "https://www.sozcu.com.tr/e-gazete",
             "issue": "Eksik veri (Title, Spot veya Content bulunamadı)"
         }
     ]

@@ -5,6 +5,8 @@ from urllib.parse import urljoin
 from lxml import html
 from datetime import datetime
 from core.config import sites_to_crawl, NEWS_JSON_PATH, ERRORS_JSON_PATH
+# <-- Veritabanı kaydı için eklendi
+from db.repository import save_articles_to_db
 
 
 class WebCrawler:
@@ -33,22 +35,25 @@ class WebCrawler:
         self.session.headers.update(self.HEADERS)
 
     def start_crawling(self):
-        """Tüm siteleri döngüye sokar, tarar ve sonuçları kendi içinde dosyaya kaydeder."""
-        all_news = {}
+        """Tüm siteleri döngüye sokar, tarar ve sonuçları PostgreSQL veritabanına kaydeder."""
         all_errors = {}
 
         for site in sites_to_crawl:
             success_list, error_list = self.openwl_site(site)
             site_name = site["name"]
 
+            # 1. Başarılı haberleri doğrudan PostgreSQL veritabanına aktar
             if success_list:
-                all_news[site_name] = success_list
+                save_articles_to_db(success_list, site_name)
+
+            # 2. Hataları JSON dosyasında tutmaya devam edebilirsin
             if error_list:
                 all_errors[site_name] = error_list
 
-        self.save_to_json(all_news, NEWS_JSON_PATH)
-        self.save_to_json(all_errors, ERRORS_JSON_PATH)
-        print("\n[BİLGİ] Tarama ve kaydetme işlemi başarıyla tamamlandı.")
+        if all_errors:
+            self.save_to_json(all_errors, ERRORS_JSON_PATH)
+
+        print("\n[BİLGİ] Tarama ve veritabanına kaydetme işlemi tamamlandı.")
 
     def openwl_site(self, site_config):
         url = site_config["url"]
@@ -118,7 +123,7 @@ class WebCrawler:
         return success_list, error_list
 
     def save_to_json(self, data, filename):
-        """Toplanan verileri mevcut JSON dosyasının üzerine ekleyerek günceller."""
+        """Hataları veya ek verileri JSON dosyasına kaydeder."""
         existing_data = {}
 
         if os.path.exists(filename):
@@ -212,7 +217,7 @@ class WebCrawler:
                 "content": content.strip(),
                 "news_date": news_date.strip(),
                 "image_url": image_url.strip(),
-                "news_url": news_url
+                "url": news_url  # <-- DB sütun adı ile eşleşmesi için "url" yapıldı
             }
 
         except Exception:
