@@ -1,13 +1,16 @@
 import json
 import os
 import requests
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from lxml import html
 from datetime import datetime
 
-# SADECE ERRORS_JSON_PATH'İ ALIYORUZ, sites_to_crawl ARTIK YOK!
-from core.config import ERRORS_JSON_PATH
-# YENİ EKLENEN DB FONKSİYONLARIMIZ
+from core.config import (
+    ERRORS_JSON_PATH,
+    MAX_ARTICLES_PER_SITE,
+    DEFAULT_REQUEST_TIMEOUT,
+    DEFAULT_DETAIL_TIMEOUT,
+)
 from db.repository import save_articles_to_db, get_active_sites_from_db
 
 
@@ -30,7 +33,7 @@ class WebCrawler:
         "Referer": "https://www.google.com/"
     }
 
-    def __init__(self, request_timeout=10, detail_timeout=8):
+    def __init__(self, request_timeout=DEFAULT_REQUEST_TIMEOUT, detail_timeout=DEFAULT_DETAIL_TIMEOUT):
         self.request_timeout = request_timeout
         self.detail_timeout = detail_timeout
         self.session = requests.Session()
@@ -39,7 +42,6 @@ class WebCrawler:
     def start_crawling(self):
         """Tüm siteleri veritabanından çeker, tarar ve sonuçları PostgreSQL'e kaydeder."""
 
-        # 1. Siteleri koddan değil VERİTABANINDAN oku!
         sites_to_crawl = get_active_sites_from_db()
 
         if not sites_to_crawl:
@@ -54,11 +56,9 @@ class WebCrawler:
 
             success_list, error_list = self.openwl_site(site)
 
-            # 2. Başarılı haberleri DOMAIN_ID referansıyla PostgreSQL'e aktar
             if success_list:
                 save_articles_to_db(success_list, domain_id, site_name)
 
-            # 3. Hataları JSON dosyasında tutmaya devam edebilirsin
             if error_list:
                 all_errors[site_name] = error_list
 
@@ -70,7 +70,7 @@ class WebCrawler:
     def openwl_site(self, site_config):
         url = site_config["url"]
         site_name = site_config["name"]
-        xpaths = site_config.get("xpaths", {})
+        xpaths = site_config.get("xpaths", {}) or {}
 
         print(f"\n[{site_name}] Siteye Giriliyor -> {url}")
         try:
@@ -85,25 +85,32 @@ class WebCrawler:
 
         tree = html.fromstring(response.content)
 
-        link_xpath = xpaths.get("news_url_list", "//a/@href")
+        link_xpath = self._get_xpath_rule(xpaths, "news_url_list", "//a/@href")
         raw_links = tree.xpath(link_xpath)
 
+        parsed_site = urlparse(url)
+        site_host = parsed_site.netloc.lower().replace("www.", "")
+
         valid_links = set()
+        ignorable = [
+            "facebook", "twitter", "instagram", "youtube", "linkedin",
+            "whatsapp", "javascript:", "mailto:", ".jpg", ".png", ".css", ".js"
+        ]
+
         for href in raw_links:
             full_url = urljoin(url, str(href).strip())
 
-            ignorable = [
-                "facebook", "twitter", "instagram", "youtube", "linkedin",
-                "whatsapp", "javascript:", "mailto:", ".jpg", ".png", ".css", ".js"
-            ]
             if any(ign in full_url.lower() for ign in ignorable):
                 continue
 
             if full_url.rstrip("/") == url.rstrip("/"):
                 continue
 
-            domain_part = url.split("/")[2]
-            if domain_part in full_url:
+            parsed_link = urlparse(full_url)
+            link_host = parsed_link.netloc.lower().replace("www.", "")
+
+            # Ana domain eşleşmesi (www. olan/olmayan veya sub-domain'ler için güvenli kontrol)
+            if site_host and link_host and (site_host in link_host or link_host in site_host):
                 valid_links.add(full_url)
 
         print(
@@ -112,7 +119,7 @@ class WebCrawler:
         success_list = []
         error_list = []
 
-        for news_url in list(valid_links)[:15]:
+        for news_url in list(valid_links)[:MAX_ARTICLES_PER_SITE]:
             article_data = self._extract_from_detail(news_url, xpaths)
 
             if article_data:
@@ -172,21 +179,36 @@ class WebCrawler:
 
         cleaned = cleaned.replace("T", " ")
 
+        # 1. ISO Standardı (%Y-%m-%d HH:MM:SS)
         try:
-            if len(cleaned) <= 10 and ("-" in cleaned or "." in cleaned or "/" in cleaned):
-                normalized_date = cleaned[:10].replace(
-                    ".", "-").replace("/", "-")
-                return f"{normalized_date} 00:00:00.000"
-
             parsed_dt = datetime.strptime(cleaned[:19], "%Y-%m-%d %H:%M:%S")
             return parsed_dt.strftime("%Y-%m-%d %H:%M:%S.000")
-
         except ValueError:
-            if len(cleaned) >= 10:
-                date_part = cleaned[:10].replace(".", "-").replace("/", "-")
+            pass
+
+        # 2. Türkçe / Avrupa Tarih Formatı (DD.MM.YYYY veya DD/MM/YYYY)
+        for fmt in ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y"):
+            try:
+                parsed_dt = datetime.strptime(cleaned[:19], fmt)
+                return parsed_dt.strftime("%Y-%m-%d %H:%M:%S.000")
+            except ValueError:
+                pass
+
+        # 3. YYYY-MM-DD sadece tarih formatı
+        if len(cleaned) >= 10:
+            date_part = cleaned[:10].replace(".", "-").replace("/", "-")
+            parts = date_part.split("-")
+            if len(parts) == 3 and len(parts[0]) == 4:  # YYYY-MM-DD
                 return f"{date_part} 00:00:00.000"
 
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S.000")
+
+    def _get_xpath_rule(self, xpaths_dict, key, default_xpath):
+        """Veritabanından gelen kural None/boş ise varsayılan XPath'i döner."""
+        val = xpaths_dict.get(key) if isinstance(xpaths_dict, dict) else None
+        if val and str(val).strip():
+            return str(val).strip()
+        return default_xpath
 
     def _extract_from_detail(self, news_url, xpaths):
         try:
@@ -196,28 +218,26 @@ class WebCrawler:
 
             tree = html.fromstring(res.content)
 
-            # ARTIK SABİT META ETİKETLERİ YOK!
-            # Bütün kuralları veritabanından (SQL'den) çekiyoruz.
-            title_xpath = xpaths.get(
-                "title", "//meta[@property='og:title']/@content | //title/text()")
-            spot_xpath = xpaths.get(
-                "spot", "//meta[@property='og:description']/@content | //meta[@name='description']/@content")
-            image_xpath = xpaths.get(
-                "image_url", "//meta[@property='og:image']/@content")
-            date_xpath = xpaths.get(
-                "news_date", "//meta[@property='article:published_time']/@content")
-            content_xpath = xpaths.get("content_body", "//p")
+            # DB'den kural gelmişse onu al, NULL/boş gelmişse varsayılan XPath seçiciye düş
+            title_xpath = self._get_xpath_rule(
+                xpaths, "title", "//meta[@property='og:title']/@content | //title/text()")
+            spot_xpath = self._get_xpath_rule(
+                xpaths, "spot", "//meta[@property='og:description']/@content | //meta[@name='description']/@content")
+            image_xpath = self._get_xpath_rule(
+                xpaths, "image_url", "//meta[@property='og:image']/@content")
+            date_xpath = self._get_xpath_rule(
+                xpaths, "news_date", "//meta[@property='article:published_time']/@content")
+            content_xpath = self._get_xpath_rule(
+                xpaths, "content_body", "//p")
 
-            # Veritabanından gelen kurallara göre sayfada arama yap
             title = self._get_xpath_text(tree, title_xpath)
             spot = self._get_xpath_text(tree, spot_xpath)
             image_url = self._get_xpath_text(tree, image_xpath)
             raw_date = self._get_xpath_text(tree, date_xpath)
             news_date = self._normalize_date(raw_date)
 
-            # İçeriği bul
             paragraphs = tree.xpath(content_xpath)
-            if not paragraphs:  # Eğer veritabanındaki kuralla bulamazsa yedek olarak tüm <p> etiketlerini al
+            if not paragraphs:
                 paragraphs = tree.xpath("//p")
 
             valid_paragraphs = [

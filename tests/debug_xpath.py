@@ -1,12 +1,12 @@
-from core.config import sites_to_crawl
-import sys
 import os
-import requests
-from lxml import html
+import sys
 
-# Proje ana dizinini sys.path'e ekliyoruz (tests klasöründen core modülüne erişebilmek için)
+# Proje ana dizinini sys.path'e ekliyoruz (tests klasöründen core/db modüllerine erişebilmek için)
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import requests
+from lxml import html
+from db.repository import get_active_sites_from_db
 
 HEADERS = {
     "User-Agent": (
@@ -31,7 +31,13 @@ GENERAL_XPATHS = [
 
 
 def run_xpath_debug():
-    """Config dosyasındaki sitelerin ve XPath'lerin uyumluluğunu test eder."""
+    """Veritabanındaki sitelerin ve XPath'lerin uyumluluğunu test eder."""
+    sites_to_crawl = get_active_sites_from_db()
+
+    if not sites_to_crawl:
+        print("\n[UYARI] Test edilecek aktif site bulunamadı (Veritabanı boş veya bağlantı kurulamadı).")
+        return
+
     session = requests.Session()
     session.headers.update(HEADERS)
 
@@ -53,12 +59,13 @@ def run_xpath_debug():
 
             tree = html.fromstring(r.content)
 
-            # 1. Config dosyasında bu site için özel tanımlanmış XPath'leri dene
+            # 1. Config/DB'de bu site için özel tanımlanmış XPath'leri dene
             if custom_xpaths:
-                print("\n  --- Config Tanımlı XPath Sonuçları ---")
+                print("\n  --- Veritabanı Tanımlı XPath Sonuçları ---")
                 for key, xp in custom_xpaths.items():
-                    found = tree.xpath(xp)
-                    print(f"    • [{key}] '{xp}': {len(found)} eşleşme")
+                    if xp:
+                        found = tree.xpath(xp)
+                        print(f"    • [{key}] '{xp}': {len(found)} eşleşme")
 
             # 2. Genel XPath kalıplarını dene
             print("\n  --- Genel XPath Kalıp Sonuçları ---")
