@@ -1,16 +1,13 @@
-import json
-import os
 import requests
 from urllib.parse import urljoin, urlparse
 from lxml import html
 from datetime import datetime
 
 from core.config import (
-    ERRORS_JSON_PATH,
     DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_DETAIL_TIMEOUT,
 )
-from db.repository import save_news_to_db, get_active_sites_from_db
+from db.repository import save_news_to_db, get_active_sites_from_db, save_errors_to_db
 
 
 class WebCrawler:
@@ -47,8 +44,6 @@ class WebCrawler:
             print("\n[BİLGİ] Veritabanında taranacak aktif site bulunamadı.")
             return
 
-        all_errors = {}
-
         for site in sites_to_crawl:
             domain_id = site["domain_id"]
             url_id = site["url_id"]
@@ -56,14 +51,13 @@ class WebCrawler:
 
             success_list, error_list = self.openwl_site(site)
 
+            # Başarılı haberleri veritabanına kaydet
             if success_list:
                 save_news_to_db(success_list, domain_id, url_id, site_name)
 
+            # Hata veren (eksik veri vb.) linkleri log tablosuna kaydet
             if error_list:
-                all_errors[site_name] = error_list
-
-        if all_errors:
-            self.save_to_json(all_errors, ERRORS_JSON_PATH)
+                save_errors_to_db(error_list, domain_id, url_id)
 
         print("\n[BİLGİ] Tarama ve veritabanına kaydetme işlemi tamamlandı.")
 
@@ -141,31 +135,6 @@ class WebCrawler:
         print(
             f"[{site_name}] {len(success_list)} Başarılı, {len(error_list)} Hatalı.")
         return success_list, error_list
-
-    def save_to_json(self, data, filename):
-        """Hataları veya ek verileri JSON dosyasına kaydeder."""
-        existing_data = {}
-
-        if os.path.exists(filename):
-            try:
-                with open(filename, "r", encoding="utf-8") as f:
-                    content = f.read()
-                    if content.strip():
-                        existing_data = json.loads(content)
-            except Exception:
-                existing_data = {}
-
-        if isinstance(data, dict):
-            existing_data.update(data)
-        else:
-            existing_data = data
-
-        try:
-            os.makedirs(os.path.dirname(filename), exist_ok=True)
-            with open(filename, "w", encoding="utf-8") as f:
-                json.dump(existing_data, f, ensure_ascii=False, indent=4)
-        except Exception as e:
-            print(f"[HATA] {filename} kaydedilemedi: {e}")
 
     def _normalize_date(self, raw_date_str):
         if not raw_date_str:
