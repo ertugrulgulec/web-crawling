@@ -41,8 +41,19 @@ CREATE TABLE IF NOT EXISTS news (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 5. Error Logs Table: Tarama sırasında oluşan hataları tutar (JSON yerine)
+CREATE TABLE IF NOT EXISTS error_logs (
+    id SERIAL PRIMARY KEY,
+    domain_id INT REFERENCES domains(id) ON DELETE CASCADE,
+    url_id INT REFERENCES urls(id) ON DELETE CASCADE,
+    news_url VARCHAR(2048),
+    issue TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Indeksler (Arama performansını artırmak için)
 CREATE INDEX IF NOT EXISTS idx_urls_domain_id ON urls(domain_id);
 CREATE INDEX IF NOT EXISTS idx_news_domain_id ON news(domain_id);
 CREATE INDEX IF NOT EXISTS idx_news_url_id ON news(url_id);
 CREATE INDEX IF NOT EXISTS idx_news_news_url ON news(news_url);
+CREATE INDEX IF NOT EXISTS idx_error_logs_domain_id ON error_logs(domain_id);
