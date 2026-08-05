@@ -82,4 +82,4 @@ ACID; **Atomicity, Consistency, Isolation, Durability** ilkeleridir.
 **Cevap:**
 * Her veritabanı isteğinde yeni bir TCP bağlantısı açıp kapatmak yüksek maliyetlidir (handshake, yetkilendirme).
 * **Connection Pool**, önceden açılmış hazır veritabanı bağlantılarını bir havuzda tutar ve ihtiyaç duyulduğunda uygulamaya ödünç verir.
-* Projede `psycopg2.pool.ThreadedConnectionPool` veya `SimpleConnectionPool` kullanılarak bağlantı açma maliyeti sıfırlanabilir.
+* Projede `psycopg2.pool.ThreadedConnectionPool` kullanılarak veritabanı bağlantı havuzu (`db/database.py`) kurulmuş, bağlantı açıp kapatma maliyeti sıfırlanmış ve `with get_db_connection() as conn:` context manager yapısı ile otomatik iade sistemi sağlanmıştır.
