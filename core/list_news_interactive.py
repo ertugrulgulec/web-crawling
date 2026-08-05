@@ -1,10 +1,7 @@
-from db.repository import get_db_connection
+from db.database import get_db_connection
 
 
 class ListNewsInteractive:
-
-    def __init__(self):
-        pass
 
     def list_news_interactive(self):
         """Kullanıcıdan domain isteyip PostgreSQL veritabanından o siteye ait haberleri listeler."""
@@ -20,29 +17,25 @@ class ListNewsInteractive:
             print("[UYARI] Domain boş bırakılamaz.")
             return
 
-        conn = get_db_connection()
-        cursor = conn.cursor()
-
         try:
-            # News, Domains ve URLs tablolarını birleştirerek kullanıcının aradığı domain adını veya haber linkini filtreliyoruz
-            query = """
-                SELECT n.title, n.spot, n.news_url, n.news_date, d.name, u.url AS target_url
-                FROM news n
-                LEFT JOIN domains d ON n.domain_id = d.id
-                LEFT JOIN urls u ON n.url_id = u.id
-                WHERE LOWER(d.name) LIKE %s OR LOWER(n.news_url) LIKE %s OR LOWER(u.url) LIKE %s
-                ORDER BY n.id DESC;
-            """
-            search_pattern = f"%{target_domain}%"
-            cursor.execute(query, (search_pattern, search_pattern, search_pattern))
-            rows = cursor.fetchall()
+            with get_db_connection() as conn:
+                with conn.cursor() as cursor:
+                    # News, Domains ve URLs tablolarını birleştirerek kullanıcının aradığı domain adını veya haber linkini filtreliyoruz
+                    query = """
+                        SELECT n.title, n.spot, n.news_url, n.news_date, d.name, u.url AS target_url
+                        FROM news n
+                        LEFT JOIN domains d ON n.domain_id = d.id
+                        LEFT JOIN urls u ON n.url_id = u.id
+                        WHERE LOWER(d.name) LIKE %s OR LOWER(n.news_url) LIKE %s OR LOWER(u.url) LIKE %s
+                        ORDER BY n.id DESC;
+                    """
+                    search_pattern = f"%{target_domain}%"
+                    cursor.execute(query, (search_pattern, search_pattern, search_pattern))
+                    rows = cursor.fetchall()
 
         except Exception as e:
             print(f"\n[HATA] Veritabanından veri çekilirken hata oluştu: {e}")
             return
-        finally:
-            cursor.close()
-            conn.close()
 
         if not rows:
             print(
