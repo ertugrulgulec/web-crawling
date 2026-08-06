@@ -173,12 +173,130 @@ class WebCrawler:
 
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S.000")
 
+    # Evrensel (Universal Meta/HTML) Fallback XPath Kuralları (B Planı) - Sırayla Denenir
+    FALLBACK_XPATHS = {
+        "title": [
+            "//meta[@property='og:title']/@content",
+            "//meta[@name='twitter:title']/@content",
+            "//h1/text()",
+            "//title/text()"
+        ],
+        "spot": [
+            "//meta[@property='og:description']/@content",
+            "//meta[@name='description']/@content",
+            "//meta[@name='twitter:description']/@content"
+        ],
+        "image_url": [
+            "//meta[@property='og:image']/@content",
+            "//meta[@name='twitter:image']/@content",
+            "//article//img/@src",
+            "//img/@src"
+        ],
+        "news_date": [
+            "//meta[@property='article:published_time']/@content",
+            "//meta[@name='pubdate']/@content",
+            "//meta[@name='date']/@content",
+            "//time/@datetime",
+            "//time/text()"
+        ],
+        "content_body": [
+            "//article//p",
+            "//p"
+        ]
+    }
+
     def _get_xpath_rule(self, xpaths_dict, key, default_xpath):
         """Veritabanından gelen kural None/boş ise varsayılan XPath'i döner."""
         val = xpaths_dict.get(key) if isinstance(xpaths_dict, dict) else None
         if val and str(val).strip():
             return str(val).strip()
         return default_xpath
+
+    def _get_xpath_text(self, tree, xpath_query):
+        """
+        Verilen XPath sorgusunu güvenli bir şekilde çalıştırır.
+        Hatalı XPath sözdiziminde veya boş sonuçta boş dize döner.
+        """
+        if not xpath_query or not str(xpath_query).strip():
+            return ""
+        try:
+            results = tree.xpath(xpath_query)
+            if results:
+                first_res = results[0]
+                if hasattr(first_res, "text_content"):
+                    return first_res.text_content().strip()
+                return str(first_res).strip()
+        except Exception:
+            # Hatalı/patlayan DB XPath kuralı durumunda güvenle boş dize döner
+            pass
+        return ""
+
+    def _extract_field_with_fallback(self, tree, xpaths, field_name):
+        """
+        Aşamalı (Multi-Tier) Veri Çıkarma:
+        1. Aşama: Veritabanında tanımlı kuralı dene (varsa).
+        2. Aşama: Veritabanı kuralı boş dönerse veya patlarsa evrensel meta etiketlere/varsayılana düş (B Planı).
+        """
+        db_rule = xpaths.get(field_name) if isinstance(xpaths, dict) else None
+
+        # 1. Aşama: Veritabanı Kuralı
+        if db_rule and str(db_rule).strip():
+            value = self._get_xpath_text(tree, db_rule)
+            if value:
+                return value
+
+        # 2. Aşama: B Planı (Sırasıyla Candidate Fallback Rules)
+        fallback_rules = self.FALLBACK_XPATHS.get(field_name, [])
+        if isinstance(fallback_rules, str):
+            fallback_rules = [fallback_rules]
+
+        for rule in fallback_rules:
+            value = self._get_xpath_text(tree, rule)
+            if value:
+                return value
+
+        return ""
+
+    def _extract_content_with_fallback(self, tree, xpaths):
+        """
+        İçerik (paragraflar) için aşamalı veri çıkarma:
+        1. Aşama: DB kuralı varsa dene ve paragrafları birleştir.
+        2. Aşama: Sonuç boşsa varsayılan //article//p veya //p ile paragrafları çek.
+        """
+        db_rule = xpaths.get("content_body") if isinstance(xpaths, dict) else None
+
+        def _get_paragraphs(xpath_expr):
+            if not xpath_expr:
+                return []
+            try:
+                paragraphs = tree.xpath(xpath_expr)
+                valid = []
+                for p in paragraphs:
+                    text = p.text_content().strip() if hasattr(p, "text_content") else str(p).strip()
+                    if len(text) > 20:
+                        valid.append(text)
+                return valid
+            except Exception:
+                return []
+
+        # 1. Aşama: Veritabanı Kuralı
+        if db_rule and str(db_rule).strip():
+            valid_paragraphs = _get_paragraphs(db_rule)
+            if valid_paragraphs:
+                return "\n\n".join(valid_paragraphs)
+
+        # 2. Aşama: B Planı (Sırasıyla Fallback //article//p veya //p)
+        fallback_rules = self.FALLBACK_XPATHS.get("content_body", ["//p"])
+        if isinstance(fallback_rules, str):
+            fallback_rules = [fallback_rules]
+
+        for rule in fallback_rules:
+            fallback_paragraphs = _get_paragraphs(rule)
+            if fallback_paragraphs:
+                return "\n\n".join(fallback_paragraphs)
+
+        return ""
+
 
     def _extract_from_detail(self, news_url, xpaths):
         try:
@@ -188,34 +306,14 @@ class WebCrawler:
 
             tree = html.fromstring(res.content)
 
-            # DB'den kural gelmişse onu al, NULL/boş gelmişse varsayılan XPath seçiciye düş
-            title_xpath = self._get_xpath_rule(
-                xpaths, "title", "//meta[@property='og:title']/@content | //title/text()")
-            spot_xpath = self._get_xpath_rule(
-                xpaths, "spot", "//meta[@property='og:description']/@content | //meta[@name='description']/@content")
-            image_xpath = self._get_xpath_rule(
-                xpaths, "image_url", "//meta[@property='og:image']/@content")
-            date_xpath = self._get_xpath_rule(
-                xpaths, "news_date", "//meta[@property='article:published_time']/@content")
-            content_xpath = self._get_xpath_rule(
-                xpaths, "content_body", "//p")
-
-            title = self._get_xpath_text(tree, title_xpath)
-            spot = self._get_xpath_text(tree, spot_xpath)
-            image_url = self._get_xpath_text(tree, image_xpath)
-            raw_date = self._get_xpath_text(tree, date_xpath)
+            # Aşamalı (Multi-Tier Fallback) Çıkarma
+            title = self._extract_field_with_fallback(tree, xpaths, "title")
+            spot = self._extract_field_with_fallback(tree, xpaths, "spot")
+            image_url = self._extract_field_with_fallback(tree, xpaths, "image_url")
+            raw_date = self._extract_field_with_fallback(tree, xpaths, "news_date")
             news_date = self._normalize_date(raw_date)
 
-            paragraphs = tree.xpath(content_xpath)
-            if not paragraphs:
-                paragraphs = tree.xpath("//p")
-
-            valid_paragraphs = [
-                p.text_content().strip() if hasattr(p, "text_content") else str(p).strip()
-                for p in paragraphs
-                if len(p.text_content().strip() if hasattr(p, "text_content") else str(p).strip()) > 20
-            ]
-            content = "\n\n".join(valid_paragraphs)
+            content = self._extract_content_with_fallback(tree, xpaths)
 
             return {
                 "title": title.strip(),
@@ -227,16 +325,7 @@ class WebCrawler:
                 "url": news_url
             }
 
-        except Exception:
+        except Exception as e:
+            print(f"[İSTİSNA YAKALANDI] Detay çekilemedi ({news_url}): {e}")
             return None
 
-    def _get_xpath_text(self, tree, xpath_query):
-        if not xpath_query:
-            return ""
-        results = tree.xpath(xpath_query)
-        if results:
-            first_res = results[0]
-            if hasattr(first_res, "text_content"):
-                return first_res.text_content().strip()
-            return str(first_res).strip()
-        return ""
