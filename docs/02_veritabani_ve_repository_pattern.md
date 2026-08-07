@@ -1,85 +1,170 @@
-# Veritabanı Mimarisi & Repository Pattern Mülakat Rehberi
+# Veritabanı Mimarisi ve Repository Katmanı
 
-Bu doküman, projede oluşturduğun **PostgreSQL veritabanı şeması**, **Repository Pattern** tasarımı ve SQL mimarisi hakkındaki mülakat konularını kapsar.
-
----
-
-## 1. Veritabanı İlişkileri & Şema Tasarımı
-
-Projendeki ilişkisel yapı oldukça temiz kurgulanmıştır:
-
-```
-[domains] 1 --- N [urls]
-   |                |
-   1                N
-   |                |
-[domain_xpaths]    [news]
-```
-
-### Tablo İlişkileri ve İş Kuralları:
-1. **`domains` -> `urls` (1 - N İlişkisi):** Bir domainin (ör: TRT Haber) birden fazla taranacak kategorisi/sub-linki (Gündem, Dünya, Ekonomi) olabilir.
-   * `ON DELETE CASCADE`: Domain silinirse ona ait tüm URL'ler otomatik silinir.
-2. **`domains` -> `domain_xpaths` (1 - 1 İlişkisi):** Her domain için yalnızca 1 set XPath kuralı tanımlanmıştır (`domain_id INT UNIQUE`).
-3. **`news` Tablosu:**
-   * `domain_id` ve `url_id` dış anahtarları (Foreign Key) ile haberin kaynağı izlenebilir.
-   * `ON DELETE SET NULL`: Kaynak domain silinirse haber silinmez, ilişkisi `NULL` yapılır (Veri kaybını önler).
+Bu doküman, PostgreSQL veritabanı şemasını, tablolar arası ilişkileri, bağlantı havuzu (Connection Pool) mimarisini ve Repository veri erişim kalıbını açıklamaktadır.
 
 ---
 
-## 2. UPSERT Mantığı ve Idempotency (İdempotentlik)
+## 1. Veritabanı Varlık-İlişki Şeması (ER Diagram)
 
-Projedeki en kritik SQL mimarisi `ON CONFLICT (news_url) DO UPDATE` yapısıdır.
+Veritabanı tasarımı 5 ana tablodan oluşur. `domains` tablosu ana birleşme noktasıdır.
+
+```mermaid
+erDiagram
+    domains ||--o{ urls : "1-N (Kategoriler/URL'ler)"
+    domains ||--o| domain_xpaths : "1-1 (Kazıma Kuralları)"
+    domains ||--o{ news : "1-N (Haberler)"
+    urls ||--o{ news : "1-N (Sayfadan Çıkan Haberler)"
+    domains ||--o{ error_logs : "1-N (Tarama Hataları)"
+    urls ||--o{ error_logs : "1-N (Hata Oluşan Sayfa)"
+
+    domains {
+        int id PK
+        varchar name
+        timestamp created_at
+    }
+
+    urls {
+        int id PK
+        int domain_id FK
+        varchar url
+        timestamp created_at
+    }
+
+    domain_xpaths {
+        int id PK
+        int domain_id FK
+        varchar news_url_list
+        varchar title
+        varchar spot
+        varchar content_body
+        varchar image_url
+        varchar news_date
+    }
+
+    news {
+        int id PK
+        int domain_id FK
+        int url_id FK
+        text title
+        text spot
+        text content
+        varchar news_url UK
+        timestamp news_date
+        timestamp updated_at
+        timestamp created_at
+    }
+
+    error_logs {
+        int id PK
+        int domain_id FK
+        int url_id FK
+        varchar news_url
+        text issue
+        timestamp created_at
+    }
+```
+
+---
+
+## 2. Tablo Tanımları ve İş Kuralları
+
+### 1. `domains` Tablosu
+Taranacak web sitelerinin temel tanımlarını tutar.
+- **İlişkiler:** `urls`, `domain_xpaths`, `news` ve `error_logs` tabloları ile bağlıdır.
+
+### 2. `urls` Tablosu
+Bir domaine ait taranacak ana/kategori URL adreslerini saklar (1-N ilişki).
+- **Yabancı Anahtar:** `domain_id REFERENCES domains(id) ON DELETE CASCADE`. Domain silindiğinde ilişkili URL kayıtları otomatik temizlenir.
+
+### 3. `domain_xpaths` Tablosu
+Her siteye özel HTML ayrıştırma kurallarını (XPath) barındırır (1-1 ilişki).
+- **Yabancı Anahtar:** `domain_id INT UNIQUE REFERENCES domains(id) ON DELETE CASCADE`.
+- **Alanlar:** `news_url_list`, `title`, `spot`, `content_body`, `image_url`, `news_date`.
+
+### 4. `news` Tablosu
+Toplanan ve işlenen haber verilerini tutar.
+- **Tekil İndeks:** `news_url VARCHAR(2048) UNIQUE NOT NULL`. Aynı haberin tekrar eklenmesini önler.
+- **Yabancı Anahtarlar:** `domain_id` ve `url_id` alanlarında `ON DELETE SET NULL` kuralı geçerlidir. Domain silinse bile geçmiş haber verisi korunur.
+
+### 5. `error_logs` Tablosu
+Tarama esnasında veri eksikliği veya sayfa çekme hatası yaşanan durumları kaydeder.
+- **Yabancı Anahtarlar:** `ON DELETE CASCADE` ile domain veya URL silindiğinde loglar da silinir.
+
+---
+
+## 3. Bağlantı Havuzu Yönetimi (db/database.py)
+
+Uygulama, her sorguda yeniden TCP bağlantısı açmak yerine `psycopg2.pool.ThreadedConnectionPool` ile bağlantı havuzu kullanır.
+
+```python
+import os
+import psycopg2
+from psycopg2 import pool
+from contextlib import contextmanager
+from dotenv import load_dotenv
+
+load_dotenv()
+
+_connection_pool = None
+
+def init_connection_pool(minconn=1, maxconn=10):
+    global _connection_pool
+    if _connection_pool is None or _connection_pool.closed:
+        database_url = os.getenv("DATABASE_URL")
+        if not database_url:
+            raise ValueError("[HATA] .env dosyasında 'DATABASE_URL' tanımlanmamış.")
+        _connection_pool = pool.ThreadedConnectionPool(minconn, maxconn, dsn=database_url)
+    return _connection_pool
+
+@contextmanager
+def get_db_connection():
+    global _connection_pool
+    if _connection_pool is None or _connection_pool.closed:
+        init_connection_pool()
+
+    conn = _connection_pool.getconn()
+    try:
+        yield conn
+    finally:
+        if _connection_pool and not _connection_pool.closed:
+            _connection_pool.putconn(conn)
+
+def close_connection_pool():
+    global _connection_pool
+    if _connection_pool and not _connection_pool.closed:
+        _connection_pool.closeall()
+        _connection_pool = None
+```
+
+- `@contextmanager` decorator'ü sayesinde `with get_db_connection() as conn:` bloğu tamamlandığında veritabanı bağlantısı otomatik olarak havuza iade edilir.
+
+---
+
+## 4. Repository Katmanı ve UPSERT Mantığı (db/repository.py)
+
+`db/repository.py` dosyası veritabanı sorgularını soyutlayarak iş mantığından ayırır.
+
+### Aktif Sitelerin ve Kuralların Çekilmesi (`get_active_sites_from_db`)
+`domains`, `urls` ve `domain_xpaths` tablolarını `JOIN` sorgusu ile birleştirerek tarama konfigürasyonunu nesne yapısında döndürür.
+
+### Mükerrer Veri Engelleyici UPSERT Yapısı (`save_news_to_db`)
+Veritabanına haber kaydederken `ON CONFLICT (news_url) DO UPDATE` (UPSERT) yapısı kullanılır:
 
 ```sql
 INSERT INTO news (domain_id, url_id, title, spot, content, news_url, news_date, updated_at)
 VALUES (%s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
 ON CONFLICT (news_url) 
 DO UPDATE SET 
+    domain_id = EXCLUDED.domain_id,
+    url_id = EXCLUDED.url_id,
     title = EXCLUDED.title,
     spot = EXCLUDED.spot,
     content = EXCLUDED.content,
+    news_date = EXCLUDED.news_date,
     updated_at = CURRENT_TIMESTAMP;
 ```
 
-### Mülakatta Neden Önemlidir?
-* **İdempotentlik (Idempotency):** Bir işlemin 1 kere de çalıştırılsa, 100 kere de çalıştırılsa sistemde aynı ve tutarlı durumu üretmesidir.
-* **Duplike Kayıt Engelleme:** `news_url` üzerinde `UNIQUE` index olduğu için aynı haber tekrar taranırsa DB hata vermez veya mükerrer satır eklemez; var olan haberi günceller.
+Bu yapı sayesinde aynı URL tekrar taranırsa duplike kayıt oluşturulmaz; var olan kaydın başlığı, içeriği ve güncelleme zamanı yenilenir.
 
----
-
-## 3. Repository Pattern Nedir?
-
-Projede SQL sorgularını `db/repository.py` içerisine toplayarak **Repository Pattern** kullandın.
-
-### Avantajları:
-* **Separation of Concerns (Sorumlulukların Ayrılması):** `WebCrawler` veritabanının PostgreSQL mi yoksa MySQL mi olduğunu bilmek zorunda değildir. Sadece `save_news_to_db()` metodunu çağırır.
-* **Bakım Kolaylığı:** SQL sorgusunda bir değişiklik gerektiğinde sadece `repository.py` dosyası güncellenir.
-* **Test Edilebilirlik:** Unit test yazarken veritabanı fonksiyonları kolayca mock'lanabilir (taklit edilebilir).
-
----
-
-## 4. Mülakatlarda Çıkabilecek Soru ve Cevaplar
-
-### S1: SQL Transaction ve ACID prensipleri nedir? Projende nasıl uyguladın?
-**Cevap:**
-ACID; **Atomicity, Consistency, Isolation, Durability** ilkeleridir.
-* Projedeki `save_news_to_db` fonksiyonunda 50 adet haber döngüde veritabanına eklenir.
-* Hata çıkmazsa `conn.commit()` ile hepsi tek hamlede onaylanır (**Atomicity** - Ya hepsi kaydedilir ya hiçbiri).
-* Herhangi bir adıma hata düşerse `except` bloğundaki `conn.rollback()` ile veritabanı işlem öncesi temiz durumuna geri döndürülür.
-
-### S2: `ON DELETE CASCADE` ile `ON DELETE SET NULL` arasındaki fark nedir? Ne zaman hangisi tercih edilir?
-**Cevap:**
-* **CASCADE:** Ana tablo verisi silindiğinde çocuk tablodaki bağımlı verilerin de silinmesini sağlar. (Ör: Domain silinirse ona ait `error_logs` silinebilir).
-* **SET NULL:** Ana tablo verisi silindiğinde çocuk tablodaki Foreign Key alanını `NULL` yapar. (Ör: Domain silinse bile haber geçmişi ve verisi saklanmak isteniyorsa haber silinmez, domain_id `NULL` olur).
-
-### S3: İndeks (Index) nedir? Projede neden indeks kullandın?
-**Cevap:**
-* İndeksler veritabanında arama sorgularını (WHERE, JOIN, ORDER BY) hızlandıran B-Tree veri yapılarıdır.
-* Projede `news_url` üzerinde UNIQUE index, `domain_id` ve `url_id` üzerinde standart indeksler oluşturuldu.
-* İndeks olmadan veritabanı tüm tabloyu baştan sona tarar (Full Table Scan). İndeks ile hedef satıra `O(log N)` karmaşıklıkta doğrudan erişilir.
-
-### S4: Connection Pool (Bağlantı Havuzu) nedir? Projedeki `get_db_connection()` nasıl geliştirilebilir?
-**Cevap:**
-* Her veritabanı isteğinde yeni bir TCP bağlantısı açıp kapatmak yüksek maliyetlidir (handshake, yetkilendirme).
-* **Connection Pool**, önceden açılmış hazır veritabanı bağlantılarını bir havuzda tutar ve ihtiyaç duyulduğunda uygulamaya ödünç verir.
-* Projede `psycopg2.pool.ThreadedConnectionPool` kullanılarak veritabanı bağlantı havuzu (`db/database.py`) kurulmuş, bağlantı açıp kapatma maliyeti sıfırlanmış ve `with get_db_connection() as conn:` context manager yapısı ile otomatik iade sistemi sağlanmıştır.
+### Hata Kaydı (`save_errors_to_db`)
+Başarısız olan veya veri eksikliği bulunan haber linkleri `error_logs` tablosuna aktarılır.

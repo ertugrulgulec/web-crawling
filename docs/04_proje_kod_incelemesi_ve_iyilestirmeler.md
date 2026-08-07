@@ -1,111 +1,131 @@
-# Proje Kod İncelemesi (Code Review) ve İyileştirme Raporu
+# Testler ve Yardımcı Bileşenler
 
-Bu doküman, **`news-scraper`** projesindeki mevcut kod yapısının detaylı teknik analizini, tespit edilen kritik hataları ve projenin mevcut kapsamını genişletmeden yapılabilecek kod iyileştirme tavsiyelerini içerir.
-
----
-
-## 1. Genel Değerlendirme ve Övgüler 👏
-
-Staj seviyesindeki bir geliştirici için projenin genel kurgusu ve mimarisi **takdire şayandır**:
-* **Dinamik Mimari:** Kazıma kurallarının kod içine gömülmesi yerine PostgreSQL veritabanından çekilmesi (Domain-Driven / Config-Driven tasarım).
-* **Idempotent Veritabanı:** `ON CONFLICT (news_url) DO UPDATE` (UPSERT) yapısının doğru kurgulanması.
-* **Separation of Concerns:** Kodun `core`, `db` ve `tests` şeklinde mantıksal modüllere bölünmesi.
-* **Çoklu Katman Seçici:** Meta etiketlere öncelik verip, ardından fallback XPath kurallarına geçiş mantığı.
+Bu doküman, projede bulunan doğrulama testlerini, hata ayıklama (debug) araçlarını ve çevre konfigürasyonlarını açıklamaktadır.
 
 ---
 
-## 2. Ciddi Hatalar ve Düzeltilmesi Gereken Alanlar ⚠️
+## 1. XPath Hata Ayıklama Modülü (tests/debug_xpath.py)
 
-### 🔴 1. `db/repository.py` Dosyasındaki Mükerrer (Duplicate) Fonksiyon Tanımı
-* **Konum:** `db/repository.py` (Satır 4-46 ve Satır 49-91)
-* **Hata:** `get_active_sites_from_db()` fonksiyonu iki defa yazılmıştır. Python aynı isimdeki ikinci fonksiyonu sessizce birincinin üzerine yazar (override eder).
-* **Çözüm:** Birinci blok silinmeli, tek ve temiz bir `get_active_sites_from_db` fonksiyonu bırakılmalıdır.
+`tests/debug_xpath.py` dosyası, veritabanındaki aktif web sitelerinin canlı URL'lerine ağ isteği atarak, tanımlı XPath kurallarının ve genel HTML kalıplarının eşleşme sayılarını test eder.
 
----
+### Test Akış Şeması
 
-### 🟡 2. Sessiz İstisna Yutma (Silent Exception Swallowing)
-* **Konum:** `core/web_crawler.py` (Satır 230-231)
-* **Hata:**
-  ```python
-  except Exception:
-      return None
-  ```
-  Buradaki genel `except Exception:` bloğu, kodda oluşabilecek yazım hatalarını (AttributeError, TypeError) veya parse hatalarını gizler. Neden `None` döndüğünü anlamak zorlaşır.
-* **Çözüm:** İstisna türü spesifikleştirilmeli veya en azından hata print/log ile yazdırılmalıdır.
+```mermaid
+flowchart TD
+    A[get_active_sites_from_db] --> B{Aktif Site Var mı?}
+    B -->|Hayır| C[Uyarı Ver ve Çık]
+    B -->|Evet| D[Site URL'ine GET İsteği At]
+    
+    D --> E{Status Code == 200?}
+    E -->|Hayır| F[Sayfa Çekilemedi Hatası]
+    E -->|Evet| G[HTML Ağacı Oluştur lxml]
+    
+    G --> H[DB'deki Özel XPath'leri Test Et]
+    G --> I[Genel XPath Kalıplarını Test Et]
+    
+    H --> J[Eşleşme Sayılarını Konsola Yazdır]
+    I --> J
+```
 
----
+### Genel Test Kalıpları (GENERAL_XPATHS)
 
-### 🟡 3. Manuel Veritabanı Bağlantısı Yönetimi
-* **Konum:** `db/repository.py` ve `core/list_news_interactive.py`
-* **Hata:** `conn = get_db_connection()`, `cursor = conn.cursor()` ve `try...finally: cursor.close(); conn.close()` kalıbı her fonksiyonda elle yazılmıştır.
-* **Çözüm:** Python'ın `with` yapısı (Context Manager) kullanılmalıdır. Böylece bağlantı ve cursor kapatma işlemi otomatik ve güvenli hale gelir.
-
----
-
-### 🟢 4. Gereksiz Boş Sınıf Metodu (Clean Code)
-* **Konum:** `core/list_news_interactive.py` (Satır 6-7)
-* **Hata:**
-  ```python
-  def __init__(self):
-      pass
-  ```
-  Herhangi bir durum (state) tutmayan bir sınıf için boş `__init__` yazmaya gerek yoktur.
-
----
-
-## 3. Kod İyileştirme Örnekleri (Refactoring)
-
-### 🛠️ İyileştirilmiş `db/repository.py` Yapısı:
+Canlı sayfada konteyner veya haber elemanı ararken denenen varsayılan desenler:
 
 ```python
-from db.database import get_db_connection
+GENERAL_XPATHS = [
+    "//article",
+    "//div[contains(@class, 'hbBox')]",
+    "//div[contains(@class, 'news')]",
+    "//div[contains(@class, 'card')]",
+    "//li[contains(@class, 'item')]",
+    "//a[contains(@class, 'title')]",
+    "//h2/a",
+    "//h3/a",
+]
+```
 
-def get_active_sites_from_db():
-    """
-    Veritabanındaki domains, urls ve domain_xpaths tablolarını birleştirerek 
-    taranacak sitelerin detaylarını ve kazıma kurallarını döndürür.
-    """
-    query = """
-        SELECT d.id AS domain_id, d.name, u.id AS url_id, u.url, 
-               x.news_url_list, x.title, x.spot, x.content_body, x.image_url, x.news_date
-        FROM domains d
-        JOIN urls u ON d.id = u.domain_id
-        LEFT JOIN domain_xpaths x ON d.id = x.domain_id;
-    """
-    try:
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(query)
-                rows = cursor.fetchall()
-                
-                sites = []
-                for row in rows:
-                    domain_id, name, url_id, url, news_url_list, title, spot, content_body, image_url, news_date = row
-                    sites.append({
-                        "domain_id": domain_id,
-                        "url_id": url_id,
-                        "name": name,
-                        "url": url,
-                        "xpaths": {
-                            "news_url_list": news_url_list,
-                            "title": title,
-                            "spot": spot,
-                            "content_body": content_body,
-                            "image_url": image_url,
-                            "news_date": news_date
-                        }
-                    })
-                return sites
-    except Exception as e:
-        print(f"[HATA] Siteler veritabanından çekilirken hata oluştu: {e}")
-        return []
+### Çalıştırma Komutu
+
+```bash
+python tests/debug_xpath.py
 ```
 
 ---
 
-## 4. Stajyerlikten Junior/Mid Seviyeye Geçiş Yol Haritası 🚀
+## 2. Fallback Mekanizması Otomatik Testi (tests/test_fallback.py)
 
-1. **ÖÖK (Nesne Yönelimli Programlama / OOP) Prensiplerini Uygula:** Sınıfları sadece fonksiyon torbası olarak değil, durumu (state) yönetmek için kullan.
-2. **Standardize Logging Kullan:** Projede `print()` yerine `import logging` modülüne geç.
-3. **Type Hinting (Tip İpuçları) Ekle:** Fonksiyon parametrelerine ve dönüş tiplerine tipleri ekle (Ör: `def openwl_site(self, site_config: dict) -> tuple[list, list]:`).
-4. **Mülakat Hazırlığı:** Dokümantasyon klasöründeki (`docs/01_...`, `docs/02_...`, `docs/03_...`) mülakat sorularını düzenli tekrar et!
+`tests/test_fallback.py` dosyası, `WebCrawler` sınıfının 2 aşamalı veri çıkarma mantığını (Tier-1 DB XPath -> Tier-2 Meta Fallback) sahte (mock) HTML girdileri ile test eder.
+
+```mermaid
+flowchart LR
+    subgraph Senaryo 1: DB XPath Önceliği
+        A1[HTML + DB XPath] --> B1[_extract_field_with_fallback]
+        B1 --> C1[DB Kuralı Çalıştı Doğrulaması assert]
+    end
+
+    subgraph Senaryo 2: Hatalı DB XPath & Fallback
+        A2[HTML + Hatalı DB XPath] --> B2[_extract_field_with_fallback]
+        B2 --> C2[Meta Tag Fallback Çalıştı Doğrulaması assert]
+    end
+```
+
+### Test Senaryoları
+
+1. **Senaryo 1 (DB Kuralı Önceliği):** Veritabanında geçerli bir XPath kuralı tanımlandığında, sistemin meta etiketler yerine doğrudan DB kuralındaki veriyi çekip çekmediği doğrulanır.
+2. **Senaryo 2 (Hatalı/Bozuk DB Kuralında Fallback):** Veritabanındaki XPath kuralı bozuk sözdizimine (`//invalid[xpath///syntax!!`) sahip olduğunda veya sayfada eşleşmediğinde, sistemin çökmeden B Planı olan OpenGraph meta etiketlerine geçip geçmediği doğrulanır.
+
+### Çalıştırma Komutu
+
+```bash
+python tests/test_fallback.py
+```
+
+---
+
+## 3. Bağımlılıklar ve Çevre Konfigürasyonu
+
+### Proje Bağımlılıkları (requirements.txt)
+
+Projenin çalışması için gerekli kütüphaneler:
+
+```text
+requests==2.31.0
+lxml==5.1.0
+psycopg2-binary==2.9.9
+python-dotenv==1.0.1
+```
+
+| Kütüphane | Kullanım Amacı |
+| :--- | :--- |
+| **`requests`** | HTTP isteklerinin yönetimi ve Session kalıcılığı. |
+| **`lxml`** | C tabanlı hızlı HTML parsing ve XPath sorgulamaları. |
+| **`psycopg2-binary`** | PostgreSQL veritabanı sürücüsü ve bağlantı havuzu. |
+| **`python-dotenv`** | `.env` dosyasındaki çevre değişkenlerinin okunması. |
+
+---
+
+## 4. Kurulum ve Çalıştırma Adımları
+
+1. **Gerekli paketleri yükleyin:**
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+2. **Çevre değişkenlerini yapılandırın:**
+   Kök dizinde `.env` dosyası oluşturun:
+   ```text
+   DATABASE_URL=postgresql://kullanici:sifre@localhost:5432/veritabani_adi
+   ```
+
+3. **Veritabanı tablosunu hazırlayın:**
+   `db/schema.sql` dosyasını PostgreSQL veritabanınızda çalıştırın.
+
+4. **Tarayıcıyı başlatın:**
+   ```bash
+   python main.py webcrawler
+   ```
+
+5. **Kayıtlı haberleri arayın:**
+   ```bash
+   python main.py listnews
+   ```

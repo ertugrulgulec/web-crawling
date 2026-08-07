@@ -1,91 +1,153 @@
-# Python Clean Code & Best Practices Mülakat Rehberi
+# Core Modülleri ve Kazıma Algoritması
 
-Bu doküman, projede uyguladığın ve yazılım sektöründe junior/mid seviye geliştiricilerden beklenen **Python standartları, temiz kod ilkeleri ve hata yönetimi** konularını içerir.
+Bu doküman, projenin çekirdek iş mantığını barındıran `core/web_crawler.py` ve `core/list_news_interactive.py` modüllerinin çalışma detaylarını ve veri çıkarma algoritmasını açıklamaktadır.
 
 ---
 
-## 1. Python Context Manager (`with` Bildirimi)
+## 1. WebCrawler Sınıfı ve Oturum Yönetimi (core/web_crawler.py)
 
-Python'da dosya açma, veritabanı bağlantısı kurma gibi kaynak yönetimi gerektiren durumlarda `with` yapısı (Context Manager) kullanılır.
+`WebCrawler` sınıfı, web sayfalarına HTTP istekleri atmaktan, HTML ağacını ayrıştırmaktan (parsing), linkleri filtrelemekten ve haber içeriklerini süzmekten sorumludur.
 
-### Kötü Kullanım (Manuel Açma/Kapama):
+### HTTP Session ve Header Yapısı
+Ağ isteklerinde `requests.Session()` kullanılır. Bu sayede TCP bağlantıları yeniden kullanılır (Keep-Alive) ve istek performansları artar. İsteklerde gerçek bir tarayıcı kimliği (`User-Agent`) sunulur.
+
 ```python
-conn = get_db_connection()
-cursor = conn.cursor()
-try:
-    cursor.execute("SELECT ...")
-finally:
-    cursor.close() # Unutulabilir veya arada exception olursa çalışmayabilir
-    conn.close()
-```
-
-### Temiz Kullanım (Context Manager ile):
-```python
-with get_db_connection() as conn:
-    with conn.cursor() as cursor:
-        cursor.execute("SELECT ...")
-        # Otomatik olarak close edilir ve exception durumunda rollback yapılır!
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/122.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://www.google.com/"
+}
 ```
 
 ---
 
-## 2. Hata Yönetimi (Exception Handling) ve İstisna Yutma (Swallowing)
+## 2. Sayfa Tarama ve Link Keşfi Algoritması
 
-Yazılım geliştirmede en sık yapılan hatalardan biri "Exception Swallowing" (İstisnaları Yutma) işlemidir.
+`openwl_site` metodu, hedef web sitesinin ana/kategori sayfasındaki tüm bağlantıları toplar ve filtreler.
 
-### Hatalı Örnek (Projedeki `_extract_from_detail` metodu):
-```python
-try:
-    # Kodlar...
-except Exception:
-    return None  # Hatanın Ne olduğunu bilmeden gizler! (SyntaxError veya AttributeError bile gelse yutar)
+```mermaid
+flowchart TD
+    A[Ana Sayfa HTML'i Çekilir] --> B[lxml.html.fromstring ile Parse Edilir]
+    B --> C[Link XPath Sorgusu Çalıştırılır]
+    C --> D[Her Link İçin Döngü]
+    
+    D --> E{İçerik Kontrolü}
+    E -->|Sosyal Medya / Statik Dosya| F[Atla]
+    E -->|Ana Sayfa ile Aynı Link| F
+    E -->|Farklı Domain| F
+    E -->|Geçerli Domain Haber Linki| G[valid_links Setine Ekle]
+    
+    G --> H[Haber Detay Sayfaları Taranır]
 ```
 
-### Doğru Örnek (Spesifik Exception & Logging):
-```python
-import logging
+### Link Filtreleme Kuralları
+- **Görsel/Statik Dosya ve Sosyal Medya Engeli:** `facebook`, `twitter`, `instagram`, `.jpg`, `.png`, `.css`, `.js` gibi ifadeler içeren URL'ler elenir.
+- **Tekilleştirme:** URL'ler Python `set()` veri yapısında tutularak aynı linkin iki kez taranması engellenir.
+- **Domain Doğrulaması:** `urlparse` ile çıkarılan `netloc` bilgisi hedef sitenin domain adı ile karşılaştırılır (`site_host in link_host`).
 
-try:
-    res = self.session.get(news_url, timeout=self.detail_timeout)
-    res.raise_for_status()
-except requests.RequestException as e:
-    logging.warning(f"Ağ hatası [{news_url}]: {e}")
-    return None
-except Exception as e:
-    logging.error(f"Beklenmeyen ayrıştırma hatası [{news_url}]: {e}", exc_info=True)
-    return None
+---
+
+## 3. 2 Aşamalı Esnek Veri Çıkarma Stratejisi (Multi-Tier Fallback)
+
+Haber detay verileri (başlık, özet, görsel, tarih, içerik) çekilirken dayanıklı (resilient) iki aşamalı bir yöntem uygulanır.
+
+```mermaid
+flowchart LR
+    A[Detay Sayfası HTML Ağacı] --> B{1. Aşama: Veritabanı XPath}
+    B -->|Eşleşti & Veri Döndü| C[Sonucu Kullan]
+    B -->|Boş / Hatalı XPath| D{2. Aşama: Evrensel Meta & HTML Fallback}
+    D -->|og:title / og:description / //article//p| C
+    D -->|Eşleşme Bulunamadı| E[Boş Dize Döndür & Logla]
+```
+
+### Evrensel B Planı Kuralları (FALLBACK_XPATHS)
+
+Veritabanında spesifik XPath kuralı tanımlanmamışsa veya sitedeki HTML yapısı değiştiyse aşağıdaki standart OpenGraph ve HTML5 kuralları sırasıyla denenir:
+
+```python
+FALLBACK_XPATHS = {
+    "title": [
+        "//meta[@property='og:title']/@content",
+        "//meta[@name='twitter:title']/@content",
+        "//h1/text()",
+        "//title/text()"
+    ],
+    "spot": [
+        "//meta[@property='og:description']/@content",
+        "//meta[@name='description']/@content",
+        "//meta[@name='twitter:description']/@content"
+    ],
+    "image_url": [
+        "//meta[@property='og:image']/@content",
+        "//meta[@name='twitter:image']/@content",
+        "//article//img/@src",
+        "//img/@src"
+    ],
+    "news_date": [
+        "//meta[@property='article:published_time']/@content",
+        "//meta[@name='pubdate']/@content",
+        "//meta[@name='date']/@content",
+        "//time/@datetime",
+        "//time/text()"
+    ],
+    "content_body": [
+        "//article//p",
+        "//p"
+    ]
+}
 ```
 
 ---
 
-## 3. Güvenlik ve Hassas Veri Yönetimi (`.env`)
+## 4. Tarih Formatlama ve Normalizasyon (_normalize_date)
 
-Projende veritabanı şifresi ve URL adresini `.env` dosyasında tutup `python-dotenv` ile okudun.
+Farklı haber sitelerinden gelen tarih formatları veritabanı standartlarına (`YYYY-MM-DD HH:MM:SS.000`) dönüştürülür:
 
-* **Neden Önemli?** Veritabanı kullanıcı adı ve şifreleri koda harcalanırsa (hardcoded) GitHub'a push edildiğinde güvenlik ihlali yaşanır.
-* **Best Practice:** `.env` dosyası kesinlikle `.gitignore` içerisinde yer almalı; yerine örnek değerlerin olduğu `.env.example` dosyası repoda tutulmalıdır.
+1. **ISO 8601 Formatı:** `2026-08-07T14:30:00+03:00` gibi dizgilerdeki timezone ekleri temizlenir.
+2. **Türkçe / Avrupa Formatı:** `DD.MM.YYYY HH:MM:SS`, `DD.MM.YYYY` veya `DD/MM/YYYY` formatları tespit edilerek standart tarihe çevrilir.
+3. **Varsayılan Değer:** Tarih ayrıştırılamazsa işlem anındaki zaman damgası (`datetime.now()`) atanır.
 
 ---
 
-## 4. Mülakatlarda Çıkabilecek Soru ve Cevaplar
+## 5. İnteraktif Haber Arama Modülü (core/list_news_interactive.py)
 
-### S1: Python'da `print()` yerine neden `logging` modülü kullanılmalıdır?
-**Cevap:**
-1. **Seviyelendirme (Levels):** `logging` modülü mesajları `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` seviyelerine ayırır. Canlı ortamda (Production) sadece `ERROR` seviyesi açılabilir.
-2. **Çıktı Hedefleri (Handlers):** Loglar hem konsola hem de dosyaya veya uzak bir log sunucusuna (ELK Stack, Datadog) eşzamanlı yönlendirilebilir.
-3. **Zaman ve Format:** Otomatik olarak zaman damgası (timestamp), dosya adı ve satır numarası ekler.
+`ListNewsInteractive` sınıfı, veritabanına kaydedilmiş haberler arasında domain adı veya haber URL'ine göre arama yapar.
 
-### S2: Eşzamanlılık (Concurrency): `Threading` vs `Asyncio` vs `Multiprocessing` farkı nedir?
-**Cevap:**
-* **I/O Bound (Ağ/Web Kazıma işlemleri):** Sürenin çoğu sunucudan yanıt beklemekle geçer. `threading` veya `asyncio` tercih edilir.
-  * `asyncio`: Tek bir thread üzerinde event loop ile binlerce ağ isteğini non-blocking olarak yönetir (En performanslısı).
-  * `ThreadPoolExecutor`: Mevcut `requests` kodunu değiştirmeden çoklu thread ile aynı anda 5-10 sayfayı paralel çekmeyi sağlar.
-* **CPU Bound (Yoğun Matematik/Görüntü İşleme):** Python GIL (Global Interpreter Lock) engeli nedeniyle birden fazla çekirdeği kullanmak için `multiprocessing` kullanılır.
+```python
+from db.database import get_db_connection
 
-### S3: PEP 8 nedir ve en temel kuralları nelerdir?
-**Cevap:**
-PEP 8, Python topluluğunun kabul ettiği resmi kod stil rehberidir.
-* Değişken ve fonksiyon isimleri `snake_case` olmalıdır (`get_active_sites`).
-* Sınıf isimleri `PascalCase` olmalıdır (`WebCrawler`).
-* Sabit değerler (Constants) `UPPER_SNAKE_CASE` olmalıdır (`DEFAULT_REQUEST_TIMEOUT`).
-* Girintileme 4 tab karakteri değil, 4 boşluk olmalıdır.
+class ListNewsInteractive:
+
+    def list_news_interactive(self):
+        print("\n--- HABER LİSTELEME ---")
+        target_domain = input("Hangi domainden haber istiyorsun? (Örn: bbc, trthaber, hurriyet): ").strip().lower()
+
+        if not target_domain:
+            print("[UYARI] Domain boş bırakılamaz.")
+            return
+
+        try:
+            with get_db_connection() as conn:
+                with conn.cursor() as cursor:
+                    query = """
+                        SELECT n.title, n.spot, n.news_url, n.news_date, d.name, u.url AS target_url
+                        FROM news n
+                        LEFT JOIN domains d ON n.domain_id = d.id
+                        LEFT JOIN urls u ON n.url_id = u.id
+                        WHERE LOWER(d.name) LIKE %s OR LOWER(n.news_url) LIKE %s OR LOWER(u.url) LIKE %s
+                        ORDER BY n.id DESC;
+                    """
+                    search_pattern = f"%{target_domain}%"
+                    cursor.execute(query, (search_pattern, search_pattern, search_pattern))
+                    rows = cursor.fetchall()
+        except Exception as e:
+            print(f"\n[HATA] Veritabanından veri çekilirken hata oluştu: {e}")
+            return
+```
+
+- Veritabanı aramasında SQL `LIKE %s` joker karakteri ile büyük/küçük harf duyarsız arama yapılır ve sonuçlar en yeniden en eskiye doğru listelenir.
