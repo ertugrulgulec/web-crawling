@@ -1,111 +1,109 @@
-# Proje Kod İncelemesi (Code Review) ve İyileştirme Raporu
+# Proje Mimarisi, Test Sistemleri ve Sistem İşleyiş Rehberi
 
-Bu doküman, **`news-scraper`** projesindeki mevcut kod yapısının detaylı teknik analizini, tespit edilen kritik hataları ve projenin mevcut kapsamını genişletmeden yapılabilecek kod iyileştirme tavsiyelerini içerir.
-
----
-
-## 1. Genel Değerlendirme ve Övgüler 👏
-
-Staj seviyesindeki bir geliştirici için projenin genel kurgusu ve mimarisi **takdire şayandır**:
-* **Dinamik Mimari:** Kazıma kurallarının kod içine gömülmesi yerine PostgreSQL veritabanından çekilmesi (Domain-Driven / Config-Driven tasarım).
-* **Idempotent Veritabanı:** `ON CONFLICT (news_url) DO UPDATE` (UPSERT) yapısının doğru kurgulanması.
-* **Separation of Concerns:** Kodun `core`, `db` ve `tests` şeklinde mantıksal modüllere bölünmesi.
-* **Çoklu Katman Seçici:** Meta etiketlere öncelik verip, ardından fallback XPath kurallarına geçiş mantığı.
+Bu doküman, `news-scraper` projesinin **genel mimarisini**, **son yapılan geliştirmeleri**, **uçtan uca sistem çalışma akışını** ve **test altyapısını** kapsamaktadır.
 
 ---
 
-## 2. Ciddi Hatalar ve Düzeltilmesi Gereken Alanlar ⚠️
+## 1. Proje Dizin Yapısı ve Modül Sorumlulukları
 
-### 🔴 1. `db/repository.py` Dosyasındaki Mükerrer (Duplicate) Fonksiyon Tanımı
-* **Konum:** `db/repository.py` (Satır 4-46 ve Satır 49-91)
-* **Hata:** `get_active_sites_from_db()` fonksiyonu iki defa yazılmıştır. Python aynı isimdeki ikinci fonksiyonu sessizce birincinin üzerine yazar (override eder).
-* **Çözüm:** Birinci blok silinmeli, tek ve temiz bir `get_active_sites_from_db` fonksiyonu bırakılmalıdır.
-
----
-
-### 🟡 2. Sessiz İstisna Yutma (Silent Exception Swallowing)
-* **Konum:** `core/web_crawler.py` (Satır 230-231)
-* **Hata:**
-  ```python
-  except Exception:
-      return None
-  ```
-  Buradaki genel `except Exception:` bloğu, kodda oluşabilecek yazım hatalarını (AttributeError, TypeError) veya parse hatalarını gizler. Neden `None` döndüğünü anlamak zorlaşır.
-* **Çözüm:** İstisna türü spesifikleştirilmeli veya en azından hata print/log ile yazdırılmalıdır.
-
----
-
-### 🟡 3. Manuel Veritabanı Bağlantısı Yönetimi
-* **Konum:** `db/repository.py` ve `core/list_news_interactive.py`
-* **Hata:** `conn = get_db_connection()`, `cursor = conn.cursor()` ve `try...finally: cursor.close(); conn.close()` kalıbı her fonksiyonda elle yazılmıştır.
-* **Çözüm:** Python'ın `with` yapısı (Context Manager) kullanılmalıdır. Böylece bağlantı ve cursor kapatma işlemi otomatik ve güvenli hale gelir.
-
----
-
-### 🟢 4. Gereksiz Boş Sınıf Metodu (Clean Code)
-* **Konum:** `core/list_news_interactive.py` (Satır 6-7)
-* **Hata:**
-  ```python
-  def __init__(self):
-      pass
-  ```
-  Herhangi bir durum (state) tutmayan bir sınıf için boş `__init__` yazmaya gerek yoktur.
-
----
-
-## 3. Kod İyileştirme Örnekleri (Refactoring)
-
-### 🛠️ İyileştirilmiş `db/repository.py` Yapısı:
-
-```python
-from db.database import get_db_connection
-
-def get_active_sites_from_db():
-    """
-    Veritabanındaki domains, urls ve domain_xpaths tablolarını birleştirerek 
-    taranacak sitelerin detaylarını ve kazıma kurallarını döndürür.
-    """
-    query = """
-        SELECT d.id AS domain_id, d.name, u.id AS url_id, u.url, 
-               x.news_url_list, x.title, x.spot, x.content_body, x.image_url, x.news_date
-        FROM domains d
-        JOIN urls u ON d.id = u.domain_id
-        LEFT JOIN domain_xpaths x ON d.id = x.domain_id;
-    """
-    try:
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.execute(query)
-                rows = cursor.fetchall()
-                
-                sites = []
-                for row in rows:
-                    domain_id, name, url_id, url, news_url_list, title, spot, content_body, image_url, news_date = row
-                    sites.append({
-                        "domain_id": domain_id,
-                        "url_id": url_id,
-                        "name": name,
-                        "url": url,
-                        "xpaths": {
-                            "news_url_list": news_url_list,
-                            "title": title,
-                            "spot": spot,
-                            "content_body": content_body,
-                            "image_url": image_url,
-                            "news_date": news_date
-                        }
-                    })
-                return sites
-    except Exception as e:
-        print(f"[HATA] Siteler veritabanından çekilirken hata oluştu: {e}")
-        return []
+```
+news-scraper/
+├── main.py                     # CLI Giriş Noktası ve Yaşam Döngüsü Yönetimi
+├── core/
+│   ├── web_crawler.py          # Tarama, Link Keşfi ve Multi-Tier Scraping Motoru
+│   ├── list_news_interactive.py# Etkileşimli CLI Haber Arama ve Listeleme Modülü
+│   └── config.py               # Zaman Aşımı ve Sabit Parametreler
+├── db/
+│   ├── database.py             # Singleton ThreadedConnectionPool ve Context Manager
+│   ├── repository.py           # SQL Sorguları (UPSERT, Site Listesi, Error Logs)
+│   └── schema.sql              # Veritabanı Tablo Şemaları ve Kısıtlamaları
+├── tests/
+│   ├── test_fallback.py        # Multi-Tier Fallback ve Parser Birim Testleri
+│   └── debug_xpath.py          # Canlı Sitede XPath Test ve Hata Ayıklama
+└── docs/                       # Sistem Dokümantasyon Klasörü
 ```
 
 ---
 
-## 4. Stajyerlikten Junior/Mid Seviyeye Geçiş Yol Haritası 🚀
+## 2. Son Yapılan Mimari İyileştirmeler ve Geliştirmeler 🚀
 
-1. **ÖÖK (Nesne Yönelimli Programlama / OOP) Prensiplerini Uygula:** Sınıfları sadece fonksiyon torbası olarak değil, durumu (state) yönetmek için kullan.
-2. **Standardize Logging Kullan:** Projede `print()` yerine `import logging` modülüne geç.
-3. **Type Hinting (Tip İpuçları) Ekle:** Fonksiyon parametrelerine ve dönüş tiplerine tipleri ekle (Ör: `def openwl_site(self, site_config: dict) -> tuple[list, list]:`).
-4. **Mülakat Hazırlığı:** Dokümantasyon klasöründeki (`docs/01_...`, `docs/02_...`, `docs/03_...`) mülakat sorularını düzenli tekrar et!
+Sisteme yapılan son güncellemeler ve mimari iyileştirmeler şunlardır:
+
+1. **Repository Katmanı Temizliği (`db/repository.py`):**
+   * Mükerrer tanımlanmış olan `get_active_sites_from_db()` fonksiyonu teke indirildi ve temizlendi.
+   * `save_news_to_db()` fonksiyonunda `ON CONFLICT (news_url) DO UPDATE` yapısı güçlendirilerek mükerrer kayıtlar %100 engellendi.
+
+2. **Threaded Connection Pool Entegrasyonu (`db/database.py`):**
+   * `psycopg2.pool.ThreadedConnectionPool` ile veritabanı bağlantı havuzu kuruldu.
+   * `@contextmanager` yapısı ile `with get_db_connection() as conn:` üzerinden güvenli bağlantı alımı ve otomatik havuza iade sağlandı.
+
+3. **Multi-Tier Fallback Kazıma Motoru (`core/web_crawler.py`):**
+   * Sayfa detaylarını çekmede aşamalı fallback sistemi kuruldu. İlk olarak veritabanı XPath'leri, sonuç alınamazsa evrensel meta etiketler (`og:title`, `og:description`, `og:image`, `article:published_time`) ve HTML fallback (`//article//p`, `//p`) kuralları devreye girer.
+
+4. **Tarih Normalizasyon Motoru (`_normalize_date`):**
+   * Farklı web sitelerinden gelen ISO 8601, Türkçe ve Avrupa tarih formatları ayıklanarak `YYYY-MM-DD HH:MM:SS.000` standartına dönüştürüldü.
+
+5. **CLI Giriş Noktası ve Güvenli Kapanış (`main.py`):**
+   * `python main.py webcrawler` ve `python main.py listnews` komutları eklendi.
+   * `finally` bloğunda `close_connection_pool()` çağrılarak bağlantı sızıntıları önlendi.
+
+6. **Birim ve Fallback Test Altyapısı (`tests/test_fallback.py`):**
+   * Ağ bağlantısına ihtiyaç duymadan mock HTML string'leri üzerinden hem DB XPath'lerinin hem de Fallback mekanizmasının doğruluğunu test eden unittest yapısı kuruldu.
+
+---
+
+## 3. Uçtan Uca Sistem Çalışma Akışı (End-to-End Workflow)
+
+```
+                       ┌────────────────────────┐
+                       │    python main.py      │
+                       └───────────┬────────────┘
+                                   │
+                                   ▼
+                       ┌────────────────────────┐
+                       │  webcrawler / listnews │
+                       └───────────┬────────────┘
+                                   │
+                  ┌────────────────┴────────────────┐
+                  ▼                                 ▼
+      [webcrawler seçildi]                  [listnews seçildi]
+                  │                                 │
+                  ▼                                 ▼
+    get_active_sites_from_db()            ListNewsInteractive
+                  │                        Veritabanından Haber
+                  ▼                        Arama & Filtreleme
+     Site & XPath Tanımları
+                  │
+                  ▼
+         openwl_site(site)
+      (Link Keşfi & Filtreleme)
+                  │
+                  ▼
+     _extract_from_detail(url)
+     Multi-Tier Fallback Scraping
+                  │
+                  ▼
+     save_news_to_db(success) ────► PostgreSQL (UPSERT)
+     save_errors_to_db(error) ────► PostgreSQL (Error Logs)
+                  │
+                  ▼
+       close_connection_pool()
+```
+
+---
+
+## 4. Test Altyapısı ve Çalıştırma
+
+Sistemde iki farklı test ve hata ayıklama aracı bulunmaktadır:
+
+### 1. Multi-Tier Fallback Birim Testi (`tests/test_fallback.py`)
+Multi-Tier veri çıkarma stratejisini ve B planı meta etiket geçişlerini test eder.
+```bash
+python tests/test_fallback.py
+```
+
+### 2. Canlı XPath Hata Ayıklama (`tests/debug_xpath.py`)
+Belirli bir haber URL'sinde yazılan XPath ifadelerini canlı olarak test etmeye olanak sağlar.
+```bash
+python tests/debug_xpath.py
+```

@@ -1,91 +1,68 @@
-# Python Clean Code & Best Practices Mülakat Rehberi
+# Python Clean Code, Hata Yönetimi ve Mimari Standartlar
 
-Bu doküman, projede uyguladığın ve yazılım sektöründe junior/mid seviye geliştiricilerden beklenen **Python standartları, temiz kod ilkeleri ve hata yönetimi** konularını içerir.
+Bu doküman, `news-scraper` projesinde uygulanan **Python temiz kod (Clean Code) prensiplerini**, **hata yönetim standartlarını**, **güvenlik yapılandırmalarını** ve **kod mimarisini** açıklamaktadır.
 
 ---
 
-## 1. Python Context Manager (`with` Bildirimi)
+## 1. Kaynak Yönetimi: Context Manager (`with` Yapısı)
 
-Python'da dosya açma, veritabanı bağlantısı kurma gibi kaynak yönetimi gerektiren durumlarda `with` yapısı (Context Manager) kullanılır.
+Projede veritabanı bağlantıları ve imleç (cursor) işlemlerinde kaynak sızıntılarını (Resource Leak) önlemek için Python'ın `Context Manager` (`with` bildirimi) yapısı kullanılmıştır.
 
-### Kötü Kullanım (Manuel Açma/Kapama):
+### Avantajları:
+* `cursor.close()` veya `conn.close()` gibi kapatma işlemlerinin manuel unutulmasını engeller.
+* Herhangi bir exception oluştuğunda kaynakları otomatik olarak güvenle serbest bırakır.
+
 ```python
-conn = get_db_connection()
-cursor = conn.cursor()
-try:
-    cursor.execute("SELECT ...")
-finally:
-    cursor.close() # Unutulabilir veya arada exception olursa çalışmayabilir
-    conn.close()
-```
-
-### Temiz Kullanım (Context Manager ile):
-```python
+# Örnek Kullanım (db/repository.py)
 with get_db_connection() as conn:
     with conn.cursor() as cursor:
-        cursor.execute("SELECT ...")
-        # Otomatik olarak close edilir ve exception durumunda rollback yapılır!
+        cursor.execute(query)
+        rows = cursor.fetchall()
 ```
 
 ---
 
-## 2. Hata Yönetimi (Exception Handling) ve İstisna Yutma (Swallowing)
+## 2. Güvenli Hata Yönetimi (Exception Handling)
 
-Yazılım geliştirmede en sık yapılan hatalardan biri "Exception Swallowing" (İstisnaları Yutma) işlemidir.
+Sistemde "Exception Swallowing" (hata yutma) veya genel `except Exception: pass` gibi hatalı kalıplar engellenmiştir.
 
-### Hatalı Örnek (Projedeki `_extract_from_detail` metodu):
-```python
-try:
-    # Kodlar...
-except Exception:
-    return None  # Hatanın Ne olduğunu bilmeden gizler! (SyntaxError veya AttributeError bile gelse yutar)
-```
-
-### Doğru Örnek (Spesifik Exception & Logging):
-```python
-import logging
-
-try:
-    res = self.session.get(news_url, timeout=self.detail_timeout)
-    res.raise_for_status()
-except requests.RequestException as e:
-    logging.warning(f"Ağ hatası [{news_url}]: {e}")
-    return None
-except Exception as e:
-    logging.error(f"Beklenmeyen ayrıştırma hatası [{news_url}]: {e}", exc_info=True)
-    return None
-```
+### Uygulanan Standartlar:
+1. **Spesifik İstisna Yakalama:** Ağ isteklerinde `requests.RequestException`, veritabanı işlemlerinde `psycopg2.Error` gibi spesifik hatalar öncelikli olarak yakalanır.
+2. **Loglama ve Bilgilendirme:** Hata oluştuğunda kullanıcının ve sistemin bilgilendirilmesi için detaylı açıklama konsola/loga basılır (`[HATA]`, `[İSTİSNA YAKALANDI]`).
+3. **Sistemin Kesintisiz Çalışması:** Tek bir haber URL'sinde hata oluştuğunda tüm tarama durmaz; ilgili URL log tablosuna aktarılarak döngü devam ettirilir.
 
 ---
 
 ## 3. Güvenlik ve Hassas Veri Yönetimi (`.env`)
 
-Projende veritabanı şifresi ve URL adresini `.env` dosyasında tutup `python-dotenv` ile okudun.
+Veritabanı bağlantı adresi ve kullanıcı bilgileri koda sabit (hardcoded) yazılmamıştır:
 
-* **Neden Önemli?** Veritabanı kullanıcı adı ve şifreleri koda harcalanırsa (hardcoded) GitHub'a push edildiğinde güvenlik ihlali yaşanır.
-* **Best Practice:** `.env` dosyası kesinlikle `.gitignore` içerisinde yer almalı; yerine örnek değerlerin olduğu `.env.example` dosyası repoda tutulmalıdır.
+* **`.env` Dosyası:** `DATABASE_URL` gibi hassas çevre değişkenleri `.env` dosyasında tutulur ve `python-dotenv` kütüphanesi ile yüklenir.
+* **`.gitignore` Koruması:** `.env` dosyası Git versiyon kontrolüne dahil edilmez, hassas verilerin sunuculara veya açık kaynak repolara sızması önlenir.
+* **`.env.example` Şablonu:** Projeyi kuracak diğer geliştiriciler için örnek çevre değişkeni şablonu repoda sağlanır.
 
 ---
 
-## 4. Mülakatlarda Çıkabilecek Soru ve Cevaplar
+## 4. PEP 8 Standartları ve İsimlendirme Kuralları
 
-### S1: Python'da `print()` yerine neden `logging` modülü kullanılmalıdır?
-**Cevap:**
-1. **Seviyelendirme (Levels):** `logging` modülü mesajları `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` seviyelerine ayırır. Canlı ortamda (Production) sadece `ERROR` seviyesi açılabilir.
-2. **Çıktı Hedefleri (Handlers):** Loglar hem konsola hem de dosyaya veya uzak bir log sunucusuna (ELK Stack, Datadog) eşzamanlı yönlendirilebilir.
-3. **Zaman ve Format:** Otomatik olarak zaman damgası (timestamp), dosya adı ve satır numarası ekler.
+Projedeki tüm modüller Python resmi stil rehberi PEP 8'e uygun olarak geliştirilmiştir:
 
-### S2: Eşzamanlılık (Concurrency): `Threading` vs `Asyncio` vs `Multiprocessing` farkı nedir?
-**Cevap:**
-* **I/O Bound (Ağ/Web Kazıma işlemleri):** Sürenin çoğu sunucudan yanıt beklemekle geçer. `threading` veya `asyncio` tercih edilir.
-  * `asyncio`: Tek bir thread üzerinde event loop ile binlerce ağ isteğini non-blocking olarak yönetir (En performanslısı).
-  * `ThreadPoolExecutor`: Mevcut `requests` kodunu değiştirmeden çoklu thread ile aynı anda 5-10 sayfayı paralel çekmeyi sağlar.
-* **CPU Bound (Yoğun Matematik/Görüntü İşleme):** Python GIL (Global Interpreter Lock) engeli nedeniyle birden fazla çekirdeği kullanmak için `multiprocessing` kullanılır.
+| Yapı | Stil | Örnek |
+| :--- | :--- | :--- |
+| **Sınıf İsimleri** | `PascalCase` | `WebCrawler`, `ListNewsInteractive` |
+| **Fonksiyon ve Metodlar** | `snake_case` | `get_active_sites_from_db`, `start_crawling` |
+| **Değişkenler** | `snake_case` | `sites_to_crawl`, `valid_links` |
+| **Sabitler (Constants)** | `UPPER_SNAKE_CASE` | `DEFAULT_REQUEST_TIMEOUT`, `HEADERS` |
+| **Girintileme (Indentation)** | 4 Boşluk | Standard PEP 8 girintileme |
 
-### S3: PEP 8 nedir ve en temel kuralları nelerdir?
-**Cevap:**
-PEP 8, Python topluluğunun kabul ettiği resmi kod stil rehberidir.
-* Değişken ve fonksiyon isimleri `snake_case` olmalıdır (`get_active_sites`).
-* Sınıf isimleri `PascalCase` olmalıdır (`WebCrawler`).
-* Sabit değerler (Constants) `UPPER_SNAKE_CASE` olmalıdır (`DEFAULT_REQUEST_TIMEOUT`).
-* Girintileme 4 tab karakteri değil, 4 boşluk olmalıdır.
+---
+
+## 5. Uygulama Yaşam Döngüsü ve CLI Yönetimi (`main.py`)
+
+Projenin tek bir giriş noktası (`main.py`) vardır. Komut satırı parametreleri (`sys.argv`) ile kullanıcı mod seçimi yapar:
+
+* `python main.py webcrawler`: Tarama motorunu başlatır.
+* `python main.py listnews`: Etkileşimli haber listeleme ekranını çalıştırır.
+
+### Güvenli Kapanış Garantisi:
+Komut satırı çalışması `try...finally` bloğu ile sarılmıştır. Uygulama ister başarıyla tamamlansın ister beklenmeyen bir hata fırlatsın, `finally` bloğunda `close_connection_pool()` otomatik olarak çağrılarak veritabanı bağlantı havuzu temiz kapatılır.

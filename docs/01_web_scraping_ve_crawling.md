@@ -1,65 +1,94 @@
-# Web Scraping & Web Crawling Mülakat Rehberi
+# Web Crawling ve Scraping Mimarisi
 
-Bu doküman, projede uyguladığın **Web Crawling ve Scraping** teknikleri üzerinden mülakatlarda karşına çıkabilecek teorik ve pratik konuları, soru-cevapları ve best practice (en iyi uygulama) yöntemlerini içerir.
+Bu doküman, `news-scraper` sistemindeki **Web Crawling ve Scraping** motorunun çalışma prensiplerini, HTML parsing tekniklerini, dinamik link keşfini ve gelişmiş veri çıkarma stratejilerini detaylandırmaktadır.
 
 ---
 
-## 1. Temel Kavramlar: Web Scraping vs. Web Crawling
+## 1. Temel İşleyiş: Web Crawling vs. Web Scraping
 
-| Kavram | Tanım | Örnek Senaryo |
+Sistem iki temel aşamadan oluşur:
+
+| Aşama | İşlev | Kod Karşılığı |
 | :--- | :--- | :--- |
-| **Web Crawling (Örümcek / Tarama)** | İnternetteki veya belirli bir sitedeki bağlantıları (linkleri) otomatik olarak takip ederek siteleri haritalandırma ve link toplama işlemidir. | Google Bot'un siteleri gezmesi, projenin `openwl_site` metodunda ana sayfadaki haber linklerini toplaması. |
-| **Web Scraping (Kazıma / Çekme)** | Belirli bir web sayfasındaki spesifik verileri (başlık, metin, fiyat, görsel vb.) HTML yapısından ayrıştırıp (parse edip) çıkarma işlemidir. | Projedeki `_extract_from_detail` metodunun haber sayfasından başlık, özet ve tarihi çekmesi. |
+| **Web Crawling (Bağlantı Tarama)** | Hedef sitenin ana/kategori sayfasındaki tüm HTML bağlantılarını (`<a href="...">`) otomatik olarak toplar ve filtreler. | `WebCrawler.openwl_site()` |
+| **Web Scraping (Veri Çıkarma)** | Toplanan her haber URL'sine tek tek giderek sayfa içeriğinden başlık, özet, metin, tarih ve görseli çıkarır. | `WebCrawler._extract_from_detail()` |
 
 ---
 
-## 2. HTML Parsing: XPath vs. CSS Selectors vs. BeautifulSoup vs. lxml
+## 2. HTML Parsing Motoru: `lxml` ve `XPath`
 
-Projede **`lxml`** ve **`XPath`** kullandın. Mülakatlarda bu tercihlerin nedeni ve alternatifleriyle kıyaslaması sıkça sorulur.
+Sistemde HTML ayrıştırma (parsing) için Python'ın **`lxml`** kütüphanesi ve **`XPath`** sorgulama dili tercih edilmiştir.
 
-### Neden `lxml` ve `XPath`?
-1. **Performans (C Bağlantısı):** `lxml`, C dilinde yazılmış `libxml2` kütüphanesinin Python binding'idir. `BeautifulSoup` gibi saf Python kütüphanelerine kıyasla çok daha hızlı parse eder.
-2. **XPath Esnekliği:** XPath, sadece aşağı doğru değil (parent-to-child), yukarı doğru (child-to-parent), kardeş elementlere (sibling) ve metin içeriğine göre arama yapmaya izin verir (ör: `//meta[@property='og:title']/@content`).
-
-### Karşılaştırma Tablosu
-
-| Özellik | `lxml` (XPath) | `BeautifulSoup` | `Selenium` / `Playwright` |
-| :--- | :--- | :--- | :--- |
-| **Hız** | 🚀 Çok Hızlı (C tabanlı) | 🐢 Yavaş/Orta (Python) | 🐢🐢 Yavaş (Tarayıcı çalıştırır) |
-| **Kullanım Kolaylığı** | Orta (XPath öğrenmek gerekir) | Çok Kolay | Kolay |
-| **Dynamic Content (JS)** | ❌ Çalıştırmaz | ❌ Çalıştırmaz | ✅ JavaScript çalıştırır |
+### Teknik Avantajlar:
+1. **Yüksek Performans:** `lxml`, C dilinde yazılmış `libxml2` kütüphanesini alt yapıda kullandığı için saf Python parser kütüphanelerine kıyasla çok daha hızlıdır.
+2. **Esnek Sorgulama:** XPath, HTML ağacında hem aşağı (child) hem yukarı (parent/ancestor) hem de yatay (sibling) yönlü aramalara ve attribute/text bazlı filtrelemelere olanak tanır.
+3. **Güvenli Sorgu Çalıştırma:** `_get_xpath_text()` metodu sayesinde hatalı veya boş dönen XPath ifadelerinde sistem çökmez, güvenli bir şekilde boş dize döndürür.
 
 ---
 
-## 3. Mülakatlarda Çıkabilecek Soru ve Cevaplar
+## 3. HTTP İstek ve Bağlantı Yönetimi
 
-### S1: Statik HTML kazıma ile Dinamik (JavaScript/React/Vue) içerik kazıma arasındaki fark nedir?
-**Cevap:**
-* **Statik Kazıma (`requests` + `lxml`):** Sunucu hazır HTML döndürür. `requests` paketi ile HTTP GET atıp gelen HTML yanıtını ayrıştırırız. Hızlı ve hafiftir.
-* **Dinamik Kazıma (`Playwright` / `Selenium` / Network API Reverse Engineering):** İçerik istemci tarafında (Client-Side Rendering) JS ile yükleniyorsa, ilk HTTP yanıtında veri bulunmaz. Ya headless bir tarayıcı otomasyonu kullanılır ya da tarayıcının ağ hareketleri (Network Tab) incelenerek arkaplandaki JSON REST API adresi bulunur.
+Web isteklerinin hızlı ve güvenilir bir şekilde gerçekleştirilmesi için aşağıdaki yapı kurulmuştur:
 
-### S2: Web kazıma yaparken engel (Block/Captcha/Rate Limit) yememek için nelere dikkat edilmelidir?
-**Cevap:**
-1. **User-Agent & Headers:** İsteğin tarayıcıdan geldiğini göstermek için gerçekçi `User-Agent`, `Accept-Language`, `Referer` başlıkları eklenmelidir.
-2. **Request Rate (Gecikme/Delay):** Peş peşe binlerce istek atmak sunucuyu çökertebilir (DoS) veya IP engeline yol açar. İstekler arasına `time.sleep()` veya dinamik bekleme süreleri konmalıdır.
-3. **Proxy Rotasyonu:** Farklı IP adresleri kullanarak yük dağıtılmalıdır.
-4. **Robots.txt Kuralları:** Sitenin izin verdiği/yasakladığı yollara uyulmalıdır.
-
-### S3: Bir web crawler'da "Infinite Loop" (Sonsuz Döngü) engellemek için ne yapılır?
-**Cevap:**
-* Ziyaret edilen URL'ler bir **HashSet / Set** veriyapısında tutulur (Örnek projede: `valid_links = set()`).
-* URL normalize edilir (büyük/küçük harf, query parametreleri, trailing slash `/` temizliği).
-* Tarama derinliği (`max_depth`) sınırı konur.
+* **`requests.Session()` Entegrasyonu:** Her istekte yeni bir TCP bağlantısı açmak yerine oturum (`Session`) yeniden kullanılır. Bu sayede HTTP Keep-Alive bağlantıları ile performans artırılır.
+* **HTTP Header (Tarayıcı Taklidi):** İsteklerin engel (block/rate-limit) yememesi için gerçek bir tarayıcıyı taklit eden `User-Agent`, `Accept`, `Accept-Language` ve `Referer` başlıkları otomatik olarak eklenir.
+* **Zaman Aşımı (Timeout) Kontrolü:** İsteklerin kilitlenmesini önlemek için ana sayfa isteklerinde `DEFAULT_REQUEST_TIMEOUT`, haber detay isteklerinde `DEFAULT_DETAIL_TIMEOUT` uygulanır.
 
 ---
 
-## 4. Projedeki Web Scraping Best Practice'leri ve Eksikler
+## 4. Link Keşfi ve Filtreleme Algoritması
 
-### ✅ Yapılan Doğru Yöntemler:
-* `requests.Session()` kullanarak bağlantı nesnesini yeniden kullanmak (Keep-Alive TCP bağlantıları sağlar, performansı artırır).
-* Veritabanında dinamik XPath kuralları tutarak kod değiştirmeden yeni site ekleme imkanı sağlamak.
-* Meta etiketlerine (`og:title`, `og:description`) öncelik verip, yoksa fallback XPath seçicilerine düşmek (Evrensel kazıma stratejisi).
+Ana sayfadan toplanan ham bağlantılar (`raw_links`) şu aşamalardan geçerek doğrulanır:
 
-### 💡 İyileştirme Fırsatları:
-* Gecikme (Throttling / Delay) eklenmeli (Her haber detayında sunucuya yük bindirmemek için 0.5-1 sn beklenmeli).
-* `urlparse` ile link eşleştirme kontrolü daha katı yapılabilir.
+1. **Bağlantı Tamamlama (`urljoin`):** Göreceli (relative) URL'ler (`/haber/123`) tam URL'ye (`https://site.com/haber/123`) dönüştürülür.
+2. **Gereksiz Bağlantıları Eleme:** Sosyal medya bağlantıları (`facebook`, `twitter`, `instagram`), özel protokoller (`javascript:`, `mailto:`) ve statik dosyalar (`.jpg`, `.png`, `.css`, `.js`) elenir.
+3. **Ana Sayfa Kendi Linkini Eleme:** Hedef sayfanın kendi URL'si listeden çıkarılır.
+4. **Domain Sınırlaması (Host Matching):** `urlparse` ile bağlantının host adresi kontrol edilir. Sadece taranan domaine ait linkler kabul edilir (Dış sitelere kaçış engellenir).
+5. **Tekilleştirme (`set`):** Mükerrer linklerin elenmesi için bağlantılar bir `set` yapısında toplanır.
+
+---
+
+## 5. Çok Aşamalı Veri Çıkarma Stratejisi (Multi-Tier Fallback Scraping)
+
+Haber detaylarının çıkarılmasında **Aşamalı (Multi-Tier) Veri Çıkarma** mekanizması uygulanır:
+
+```
+[İçerik Sayfası]
+       │
+       ▼
+ 1. AŞAMA: Veritabanında Tanımlı Özel XPath Var mı? ──────► (Var & Başarılı) ──► Veriyi Kullan
+       │
+       ├─► (Boş veya Hatalı)
+       ▼
+ 2. AŞAMA: Evrensel Meta ve HTML Fallback (B Planı) ─────► (Sırayla Dene) ────► Veriyi Kullan
+       │
+       ├─► (Yine Bulunamadı)
+       ▼
+ Boş Dize / Eksik Veri Loguna Gönder
+```
+
+### Aşama Kuralları:
+* **1. Aşama (DB XPath):** `domain_xpaths` tablosundan gelen siteye özel XPath sorgusu çalıştırılır.
+* **2. Aşama (Universal Fallback):** DB XPath'i tanımlanmamışsa, hatalıysa veya sayfada sonuç vermezse, sistem sırasıyla evrensel meta ve HTML etiketlerini dener:
+  * **Title:** `og:title` ➔ `twitter:title` ➔ `//h1/text()` ➔ `//title/text()`
+  * **Spot:** `og:description` ➔ `name='description'` ➔ `twitter:description`
+  * **Image URL:** `og:image` ➔ `twitter:image` ➔ `//article//img/@src` ➔ `//img/@src`
+  * **News Date:** `article:published_time` ➔ `name='pubdate'` ➔ `name='date'` ➔ `//time/@datetime` ➔ `//time/text()`
+  * **Content Body:** DB XPath ➔ `//article//p` ➔ `//p` (20 karakterden uzun olan paragraflar birleştirilir).
+
+---
+
+## 6. Tarih Normalizasyon Motoru (`_normalize_date`)
+
+Web sitelerinden çekilen farklı formatlardaki tarih verileri standart PostgreSQL timestamp formatına (`YYYY-MM-DD HH:MM:SS.000`) dönüştürülür:
+
+* **ISO 8601 Formatları:** `2026-08-06T14:30:00+03:00` veya `2026-08-06T14:30:00Z` temizlenip standart tarihe çevrilir.
+* **Türkçe / Avrupa Formatları:** `DD.MM.YYYY HH:MM:SS`, `DD.MM.YYYY`, `DD/MM/YYYY` kalıpları ayrıştırılır.
+* **Tarih Yoksa / Parse Edilemezse:** Sistemin çalışmaya devam edebilmesi için anlık zaman damgası (`datetime.now()`) atanır.
+
+---
+
+## 7. Hata Yakalama ve Eksik Veri Yönetimi
+
+* **Erişim Hataları:** HTTP status code 200 dışındaki yanıtlar veya bağlantı kopmaları yakalanarak işlem o link için güvenle sonlandırılır.
+* **Eksik Veri Tespiti:** Haber detayından `title`, `spot` veya `content` alanlarından herhangi biri çekilemezse haber veritabanına eklenmez; ilgili URL ve hata nedeni `error_logs` tablosuna kaydedilir.
