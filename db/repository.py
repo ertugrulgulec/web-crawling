@@ -122,3 +122,26 @@ def save_errors_to_db(error_list, domain_id, url_id):
                 conn.commit()
     except Exception as e:
         print(f"[HATA] Loglar veritabanına yazılamadı: {e}")
+
+
+def delete_old_news(days=2):
+    """
+    Belirtilen gün sayısından (varsayılan 2 gün) eski haberleri news tablosundan temizler.
+    Tarih olarak news_date veya (boş ise) created_at dikkate alınır.
+    """
+    delete_query = f"""
+    DELETE FROM news
+    WHERE COALESCE(news_date, created_at) < NOW() - INTERVAL '{int(days)} days';
+    """
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(delete_query)
+                deleted_count = cursor.rowcount
+                conn.commit()
+                print(f"[TEMİZLİK] {days} günden eski {deleted_count} adet haber veritabanından başarıyla temizlendi.")
+                return deleted_count
+    except Exception as e:
+        print(f"[HATA] Eski haberler temizlenirken bir hata oluştu: {e}")
+        return 0
+

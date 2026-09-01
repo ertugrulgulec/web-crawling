@@ -7,7 +7,8 @@ from core.config import (
     DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_DETAIL_TIMEOUT,
 )
-from db.repository import save_news_to_db, get_active_sites_from_db, save_errors_to_db
+from core.rabbitmq_publisher import RabbitMQPublisher
+from db.repository import save_news_to_db, get_active_sites_from_db, save_errors_to_db, delete_old_news
 
 
 class WebCrawler:
@@ -34,9 +35,14 @@ class WebCrawler:
         self.detail_timeout = detail_timeout
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS)
+        self.rabbitmq_publisher = RabbitMQPublisher()
 
     def start_crawling(self):
-        """Tüm siteleri veritabanından çeker, tarar ve sonuçları PostgreSQL'e kaydeder."""
+        """Tüm siteleri veritabanından çeker, tarar ve sonuçları RabbitMQ 'news_queue' kuyruğuna ve PostgreSQL'e kaydeder."""
+
+        # Tarama öncesinde 2 günden eski haberleri otomatik temizliyoruz
+        print("\n[BİLGİ] Veritabanı temizliği başlatılıyor (2 günden eski haberler siliniyor)...")
+        delete_old_news(days=2)
 
         sites_to_crawl = get_active_sites_from_db()
 
@@ -44,22 +50,46 @@ class WebCrawler:
             print("\n[BİLGİ] Veritabanında taranacak aktif site bulunamadı.")
             return
 
-        for site in sites_to_crawl:
-            domain_id = site["domain_id"]
-            url_id = site["url_id"]
-            site_name = site["name"]
+        # RabbitMQ Bağlantısını Başlatıyoruz
+        self.rabbitmq_publisher.connect()
 
-            success_list, error_list = self.openwl_site(site)
+        try:
+            for site in sites_to_crawl:
+                domain_id = site["domain_id"]
+                url_id = site["url_id"]
+                site_name = site["name"]
 
-            # Başarılı haberleri veritabanına kaydet
-            if success_list:
-                save_news_to_db(success_list, domain_id, url_id, site_name)
+                success_list, error_list = self.openwl_site(site)
 
-            # Hata veren (eksik veri vb.) linkleri log tablosuna kaydet
-            if error_list:
-                save_errors_to_db(error_list, domain_id, url_id)
+                # Başarılı haberleri RabbitMQ kuyruğuna ve veritabanına aktar
+                if success_list:
+                    # RabbitMQ Kuyruğuna Gönderim
+                    formatted_news_items = []
+                    for item in success_list:
+                        item_copy = dict(item)
+                        item_copy["domain_id"] = domain_id
+                        item_copy["url_id"] = url_id
+                        item_copy["site_name"] = site_name
+                        formatted_news_items.append(item_copy)
+                    
+                    self.rabbitmq_publisher.publish_batch(formatted_news_items)
 
-        print("\n[BİLGİ] Tarama ve veritabanına kaydetme işlemi tamamlandı.")
+                    # Veritabanına Yedekleme/Kayıt
+                    try:
+                        save_news_to_db(success_list, domain_id, url_id, site_name)
+                    except Exception as db_err:
+                        print(f"[BİLGİ] Veritabanı doğrudan kaydı uyarısı (kuyruk tüketici işleyecek): {db_err}")
+
+                # Hata veren linkleri kaydet
+                if error_list:
+                    try:
+                        save_errors_to_db(error_list, domain_id, url_id)
+                    except Exception as err_log_ex:
+                        print(f"[HATA LOG] Hata günlüğü kaydedilirken uyarı: {err_log_ex}")
+        finally:
+            self.rabbitmq_publisher.close()
+
+        print("\n[BİLGİ] Tarama ve RabbitMQ kuyruğuna aktarım işlemi tamamlandı.")
 
     def openwl_site(self, site_config):
         url = site_config["url"]
